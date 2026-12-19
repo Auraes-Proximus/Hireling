@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+publish/
+*.user
+.vs/
+
+# Releases go on the GitHub Releases page, not in the code
+*.exe
+!source/ptchrun.exe
+
+# Personal data and local copies: never upload
+backups/
+config.json
+error.log
+*.layout
+*.layout.bak

@@ -75,7 +75,7 @@ sealed class WindowCycler
             _log($"Hotkeys (while a game is in front): {c.Label} = next game window, Shift+{c.Label} = previous" + (_cfg.JumpHotkeys ? ", Ctrl+Alt+1-9 = jump to a game." : "."));
     }
 
-    static bool IsGameWindow(IntPtr h)
+    internal static bool IsGameWindow(IntPtr h)
     {
         if (h == IntPtr.Zero) return false;
         var sb = new System.Text.StringBuilder(64);

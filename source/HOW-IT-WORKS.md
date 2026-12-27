@@ -18,7 +18,7 @@ When you press **Launch party**, Hireling does exactly what the official DDO lau
 4. Starts the game program (`dndclient64.exe`) and hands it that ticket. It also passes `-u CharacterName`, which tells the game to pick that character for you.
 5. Finds the new game window, renames it ("DDO - Tempus") and moves it to its spot.
 
-Everything else (UI layouts, hotkeys, server lights) happens **outside** the game. Hireling never reads or changes the game while it's running.
+Everything else (UI layouts, hotkeys, server lights) happens **outside** the game. Hireling never reads the game's memory or changes the game while it's running. The one feature that presses a key in the game, Esc during load screens, is off unless you turn it on.
 
 ---
 
@@ -85,6 +85,12 @@ Checks the latest release on GitHub for a newer Hireling.exe, downloads it, rena
 
 ### MainForm.Extras.cs: timers, tray icon, updates
 The Timers tab (countdowns you start yourself), the system tray icon and its menu, and the "new version" check.
+
+### Preloader.cs: loading game files into memory
+Reads DDO's `.dat` files once, at low disk priority. Windows keeps recently read files in spare memory, so when the game asks for them they come from there instead of the disk. It leaves a quarter of your memory (at least 4 GB) alone, and Windows takes the rest back whenever a program needs it. "Would it help?" times small scattered reads from your disk against the same reads from memory.
+
+### LoadScreenDetector.cs and LoadScreenHelper.cs: load screens
+Off unless you turn it on. A few times a second, the Helper takes a tiny 160 × 90 picture of the DDO window in front. The Detector learns which pixels stay put while the view moves (your hotbars), and calls it a load screen when most of those vanish along with the world behind them and the picture then stands still. The Helper then taps Esc, writes down how long the load took, or both. It checks the picture again before every tap, and only taps the DDO window you're playing.
 
 ### BonusFeed.cs and BonusPill.cs: bonus days
 BonusFeed reads DDO's official launcher news feed (its address comes from DDO's own launcher settings, "URL.NewsFeed") and picks out bonus posts and their dates. A date with no time counts to the end of that day, US Eastern. BonusPill is the gold pill next to the server lights and its details pop-up.

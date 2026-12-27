@@ -22,6 +22,11 @@ public sealed class AppConfig
     public string CycleHotkey { get; set; } = "Ctrl+Tab";
     public bool JumpHotkeys { get; set; } = true;
     public bool SeenNotice { get; set; }
+    /// <summary>Read DDO's data files into Windows' file cache in the background.</summary>
+    public bool PreloadGameFiles { get; set; }
+    /// <summary>Tap Esc during load screens. Input automation, so it stays off unless the player turns it on.</summary>
+    public bool AutoEsc { get; set; }
+    public bool LogLoadTimes { get; set; }
     public bool LogCollapsed { get; set; }
     public bool ShowBonusDays { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;

@@ -18,6 +18,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **Timers tab:** pick a raid (type part of its name to jump to it) and Hireling counts down the 2 day 18 hour raid lockout per character, with a pop-up when it's done.
 - **Tags and filter:** tag characters (e.g. "raid", "farm") and filter the Party list by name, tag, account or server.
 - **Bonus days:** a pill in the header shows when a DDO bonus event (from the official launcher news feed) is running and until when.
+- **Load screens** (Settings, all off by default): preload DDO's files into spare memory, with a test that says whether your disk is slow enough for it to help; tap Esc automatically during load screens (experimental); and log how long each load screen takes. The Esc option presses a key for you, and DDO's Code of Conduct doesn't allow third-party tools without permission, so use it at your own risk.
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
 - **Updates:** Hireling checks this GitHub page's releases and can install a new version for you (Settings > Tray and updates).
 - **Help tab:** short how-to for everything.

@@ -176,6 +176,56 @@ sealed partial class MainForm
         menu.Items.Add(Item("Exit Hireling", () => { _exiting = true; Close(); }));
     }
 
+    // ---------- Load screens ----------
+
+    CancellationTokenSource? _preloadCts;
+    readonly Dictionary<string, DateTime> _preloaded = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Reads DDO's files into memory in the background. Launching never waits for it.</summary>
+    async Task PreloadAsync(string gameDir)
+    {
+        if (!_cfg.PreloadGameFiles || _preloadCts != null || string.IsNullOrWhiteSpace(gameDir)) return;
+        // Files read recently are most likely still in memory.
+        if (_preloaded.TryGetValue(gameDir, out var at) && DateTime.UtcNow - at < TimeSpan.FromHours(2)) return;
+        var cts = _preloadCts = new CancellationTokenSource();
+        try
+        {
+            var r = await Task.Run(() => Preloader.Run(gameDir, SetStatus, cts.Token));
+            _preloaded[gameDir] = DateTime.UtcNow;
+            if (r.TotalFiles == 0) Log($"Preload: no DDO data files found in {gameDir}.");
+            else if (r.Files == 0) Log("Preload: not enough free memory right now, so nothing was loaded.");
+            else Log($"Preload: {Preloader.Size(r.Bytes)} of DDO's {Preloader.Size(r.TotalBytes)} is in memory ({r.Files} of {r.TotalFiles} files, {r.Took.TotalSeconds:0} s).");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log($"Preload didn't work: {ex.Message}"); }
+        finally { _preloadCts = null; cts.Dispose(); SetStatus(""); }
+    }
+
+    /// <summary>Stops preloading and lets go of the game's files, so they can be patched.</summary>
+    async Task StopPreloadAsync()
+    {
+        _preloadCts?.Cancel();
+        while (_preloadCts != null) await Task.Delay(50);
+        _preloaded.Clear();
+    }
+
+    async Task CheckDiskAsync(Button button)
+    {
+        if (string.IsNullOrWhiteSpace(_cfg.GameDirectory)) { Log("Set your DDO game folder in Settings first."); return; }
+        button.Enabled = false;
+        try
+        {
+            await StopPreloadAsync(); // it would slow the disk down and spoil the test
+            Log("Testing the disk DDO is on...");
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var r = await Task.Run(() => Preloader.Check(_cfg.GameDirectory, cts.Token));
+            Log($"Disk test: {r.DiskMs:0.00} ms per read from the disk, {r.MemoryMs:0.00} ms from memory. {r.Verdict}");
+        }
+        catch (Exception ex) { Log($"Couldn't test the disk: {ex.Message}"); }
+        finally { button.Enabled = true; }
+        _ = PreloadAsync(_cfg.GameDirectory);
+    }
+
     // ---------- Updating Hireling ----------
 
     bool _checkingUpdate;

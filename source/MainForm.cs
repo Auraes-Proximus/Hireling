@@ -71,6 +71,11 @@ sealed partial class MainForm : Form
         (GameCloseAction.AskAlways, "Offer to log back in whenever a game closes"),
         (GameCloseAction.Nothing, "Do nothing"),
     };
+    // Load screens
+    readonly DarkCheckBox _preload = new() { Text = "Preload DDO's files into memory" };
+    readonly DarkCheckBox _autoEsc = new() { Text = "Tap Esc automatically during load screens" };
+    readonly DarkCheckBox _logLoads = new() { Text = "Write how long each load screen took in the Adventure log" };
+    readonly LoadScreenHelper _loadScreens;
     readonly WindowCycler _cycler;
     DateTime _closingAllUntil;
     // Log + status
@@ -88,6 +93,7 @@ sealed partial class MainForm : Form
         _launcher = new GameLauncher(cfg, Log);
         _patcher = new GamePatcher(cfg, _launcher, Log, SetStatus);
         _cycler = new WindowCycler(cfg, Log);
+        _loadScreens = new LoadScreenHelper(() => _cfg.AutoEsc, () => _cfg.LogLoadTimes, Log);
         Text = "Hireling";
         Icon = Theme.AppIcon();
         Size = new Size(1060, 720);
@@ -146,8 +152,9 @@ sealed partial class MainForm : Form
                 return;
             }
             _cts?.Cancel();
+            _preloadCts?.Cancel();
         };
-        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+        FormClosed += (_, _) => { _loadScreens.Stop(); _tray.Visible = false; _tray.Dispose(); };
         BuildTray();
         Resize += (_, _) =>
         {
@@ -390,6 +397,18 @@ sealed partial class MainForm : Form
         Note("So you can tell the game windows apart on the taskbar.");
         stack.Controls.Add(Ui.Section("Launching", Icons.Rocket, g));
 
+        // Load screens
+        NewGrid();
+        Button checkDisk = null!;
+        checkDisk = Ui.Btn("Would it help?", async (_, _) => await CheckDiskAsync(checkDisk), glyph: Icons.Search, quiet: true);
+        g.Controls.Add(_preload, 1, r); g.Controls.Add(checkDisk, 2, r); r++;
+        Note("Reads the game's data files into spare memory when Hireling starts and when you launch, so DDO waits less for the disk. It helps most on a hard drive and little on a fast SSD; press Would it help? to test yours (result in the Adventure log). Windows takes the memory back whenever something needs it.");
+        Check(_autoEsc);
+        Note("Experimental. When the game window you're playing shows a load screen, Hireling taps Esc until it's gone. It needs a few seconds of normal play first to learn where your hotbars are, and a late tap can open the game menu. This presses a key for you, and DDO's Code of Conduct doesn't allow third-party tools without permission, so turning it on is at your own risk.");
+        Check(_logLoads);
+        Note("For comparing load times with the options above on and off. Both this and the Esc option watch the picture of the DDO window in front; use windowed or fullscreen windowed.");
+        stack.Controls.Add(Ui.Section("Load screens", Icons.Rocket, g));
+
         // Hotkeys
         NewGrid();
         _cycleKey.Items.AddRange(HotkeyChoice.Cycle);
@@ -441,6 +460,14 @@ sealed partial class MainForm : Form
         _jumpKeys.CheckedChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle); };
         _onClose.SelectedIndexChanged += (_, _) => SaveSettings();
         _updateRepo.Leave += (_, _) => SaveSettings();
+        _preload.CheckedChanged += (_, _) =>
+        {
+            SaveSettings();
+            if (_loadingSettings) return;
+            if (_cfg.PreloadGameFiles) _ = PreloadAsync(_cfg.GameDirectory); else _preloadCts?.Cancel();
+        };
+        foreach (var cb in new[] { _autoEsc, _logLoads })
+            cb.CheckedChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _loadScreens.Apply(); };
         foreach (var cb in new[] { _x64, _rename, _updateFirst, _highRes, _trayBox, _closeTrayBox, _updatesBox })
             cb.CheckedChanged += (_, _) => SaveSettings();
         _bonusDays.CheckedChanged += async (_, _) =>
@@ -459,7 +486,8 @@ sealed partial class MainForm : Form
         "Hireling is a free, unofficial fan-made tool. It is not made, endorsed or supported by Standing Stone Games or Daybreak Game Company. " +
         "Dungeons & Dragons Online and DDO are trademarks of their respective owners; Dungeons & Dragons is a trademark of Wizards of the Coast.\n\n" +
         "Hireling only does what the official launcher does (logs in, picks a server, starts and patches the game) plus things outside the game " +
-        "(window placement, hotkeys, UI layout files). It does not read or change the game while it runs.\n\n" +
+        "(window placement, hotkeys, UI layout files). It does not read the game's memory or change the game while it runs. " +
+        "Two options, both off unless you turn them on, go further: they watch the game window's picture for load screens, and one of them presses Esc for you.\n\n" +
         "It is provided as is, without any warranty. Use it at your own risk; you are responsible for following DDO's Terms of Service and Code of Conduct.";
 
     Panel BuildHelpPage()
@@ -502,6 +530,7 @@ sealed partial class MainForm : Form
         Section("Server lights", Icons.Info, "Green = up, amber = queue or busy, red = down, grey = closed. Click the light to choose which server it shows.");
         Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done. Hireling never reads the game for these.");
         Section("Tags and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server or tags match. Ticked characters stay ticked while hidden.");
+        Section("Load screens", Icons.Rocket, "Three options under Settings > Load screens, all off at first. Preload reads DDO's files into spare memory; press Would it help? to test your disk. The Esc option taps Esc for you while a load screen shows, only in the DDO window in front. The last one writes load times in the Adventure log, so you can see whether either helps. If Esc ever opens the game menu when it shouldn't, turn the option off.");
         Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. Settings > Tray and updates can check for a new Hireling and install it for you.");
         Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a gold pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
         Section("If a game crashes", Icons.Shield, "Hireling offers to log that character back in. Change this under Settings > When a game closes.");
@@ -599,6 +628,8 @@ sealed partial class MainForm : Form
         }
         if (_cfg.Accounts.Count == 0) Log("Getting started: add your accounts on the Accounts tab, then add characters on the Party tab.");
 
+        if (!_startup.Update) _ = PreloadAsync(_cfg.GameDirectory);
+        _loadScreens.Apply();
         var serversTask = LoadServersAsync(refresh: false);
         if (_cfg.CheckForUpdates && Updater.Repo(_cfg) != "") _ = CheckForUpdateAsync(manual: false);
         _ = serversTask.ContinueWith(_ => BeginInvoke(async () => await RefreshBonusesAsync()), TaskScheduler.Default);
@@ -740,6 +771,7 @@ sealed partial class MainForm : Form
             return false;
         }
 
+        _ = PreloadAsync(_launcher.GameDirFor(todo[0]));
         _cts = new CancellationTokenSource();
         SetBusy(true);
         bool allOk = true;
@@ -778,6 +810,7 @@ sealed partial class MainForm : Form
         SetBusy(true);
         try
         {
+            await StopPreloadAsync();
             foreach (var dir in list)
                 if (!await _patcher.PatchAsync(dir, _cts.Token)) return false;
             return true;
@@ -1150,6 +1183,9 @@ sealed partial class MainForm : Form
         _cycleKey.SelectedItem = HotkeyChoice.Find(_cfg.CycleHotkey);
         _jumpKeys.Checked = _cfg.JumpHotkeys;
         _onClose.SelectedIndex = Math.Max(0, Array.FindIndex(CloseChoices, c => c.Value == _cfg.OnGameClose));
+        _preload.Checked = _cfg.PreloadGameFiles;
+        _autoEsc.Checked = _cfg.AutoEsc;
+        _logLoads.Checked = _cfg.LogLoadTimes;
         _loadingSettings = false;
     }
 
@@ -1164,6 +1200,9 @@ sealed partial class MainForm : Form
         _cfg.UpdateBeforeLaunch = _updateFirst.Checked;
         _cfg.PatchHighRes = _highRes.Checked;
         _cfg.ShowBonusDays = _bonusDays.Checked;
+        _cfg.PreloadGameFiles = _preload.Checked;
+        _cfg.AutoEsc = _autoEsc.Checked;
+        _cfg.LogLoadTimes = _logLoads.Checked;
         _cfg.MinimizeToTray = _trayBox.Checked;
         _cfg.CloseToTray = _closeTrayBox.Checked;
         _cfg.CheckForUpdates = _updatesBox.Checked;

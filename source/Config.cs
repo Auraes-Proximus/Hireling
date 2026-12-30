@@ -40,6 +40,11 @@ public sealed class AppConfig
     public List<Account> Accounts { get; set; } = new();
     public List<CharacterEntry> Characters { get; set; } = new();
     public List<LaunchGroup> Groups { get; set; } = new();
+    /// <summary>Named window setups. The active one's spots live on the characters themselves; the others wait here.</summary>
+    public List<PlacementProfile> Profiles { get; set; } = new();
+    public string ActiveProfile { get; set; } = "";
+    /// <summary>Key that opens "Log raid" while a game is in front. Empty = off.</summary>
+    public string RaidLogHotkey { get; set; } = "";
     public List<RunningClient> Running { get; set; } = new();
 
     /// <summary>Live clients only (drops ones that have closed). A copy, so it's safe to loop over.</summary>
@@ -101,8 +106,42 @@ public sealed class CharacterEntry
 
     /// <summary>Your own labels, e.g. "raid ready", "needs TR".</summary>
     public List<string> Tags { get; set; } = new();
+    /// <summary>Anything you want to remember about this character. Can be several lines.</summary>
+    public string Notes { get; set; } = "";
 
     [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "(character select)" : Name;
+}
+
+/// <summary>One character's window choices, as kept in a window setup.</summary>
+public sealed class WindowSpot
+{
+    public DisplayMode DisplayMode { get; set; }
+    public string WindowSize { get; set; } = "";
+    public PlacementKind Placement { get; set; }
+    public int Monitor { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int W { get; set; }
+    public int H { get; set; }
+
+    public static WindowSpot From(CharacterEntry c) => new()
+    {
+        DisplayMode = c.DisplayMode, WindowSize = c.WindowSize, Placement = c.Placement, Monitor = c.Monitor, X = c.X, Y = c.Y, W = c.W, H = c.H,
+    };
+
+    public void ApplyTo(CharacterEntry c)
+    {
+        c.DisplayMode = DisplayMode; c.WindowSize = WindowSize; c.Placement = Placement; c.Monitor = Monitor;
+        c.X = X; c.Y = Y; c.W = W; c.H = H;
+    }
+}
+
+/// <summary>A named window setup, e.g. "Dual monitor raid": a window spot for each character.</summary>
+public sealed class PlacementProfile
+{
+    public string Name { get; set; } = "";
+    /// <summary>Character id to window spot.</summary>
+    public Dictionary<string, WindowSpot> Spots { get; set; } = new();
 }
 
 /// <summary>A countdown you start yourself (raid timer, daily quest, etc.). Hireling never reads the game for these.</summary>
@@ -209,8 +248,18 @@ public static class ConfigStore
     public static AppConfig Load()
     {
         var path = ConfigPath;
-        if (!File.Exists(path)) return new AppConfig();
-        var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Options) ?? new AppConfig();
+        if (!File.Exists(path)) { var fresh = new AppConfig(); Profiles.EnsureOne(fresh); return fresh; }
+        return Parse(File.ReadAllText(path));
+    }
+
+    public static string ToJson(AppConfig cfg) => JsonSerializer.Serialize(cfg, Options);
+
+    /// <summary>Reads settings text, fills in anything missing and brings older files up to date. Throws if it isn't valid.</summary>
+    public static AppConfig Parse(string json)
+    {
+        var cfg = JsonSerializer.Deserialize<AppConfig>(json, Options) ?? throw new JsonException("The settings file is empty.");
+        Tidy(cfg);
+        Profiles.EnsureOne(cfg);
         if (cfg.ConfigVersion < 2)
         {
             // Earlier builds could save these two as off by accident while loading the settings screen.
@@ -219,6 +268,35 @@ public static class ConfigStore
         }
         cfg.ConfigVersion = 2;
         return cfg;
+    }
+
+    /// <summary>A hand-edited or damaged file can hold nulls where the rest of Hireling expects text or lists.</summary>
+    static void Tidy(AppConfig cfg)
+    {
+        NoNullText(cfg);
+        cfg.Timers = Clean(cfg.Timers); cfg.Accounts = Clean(cfg.Accounts); cfg.Characters = Clean(cfg.Characters);
+        cfg.Groups = Clean(cfg.Groups); cfg.Running = Clean(cfg.Running); cfg.Profiles = Clean(cfg.Profiles);
+        cfg.TimerPresets ??= new();
+        foreach (var c in cfg.Characters) c.Tags = (c.Tags ?? new()).Where(t => t != null).ToList();
+        foreach (var g in cfg.Groups) g.CharacterIds = (g.CharacterIds ?? new()).Where(i => i != null).ToList();
+        foreach (var p in cfg.Profiles)
+        {
+            p.Spots = (p.Spots ?? new()).Where(s => s.Value != null).ToDictionary(s => s.Key, s => s.Value);
+            foreach (var s in p.Spots.Values) NoNullText(s);
+        }
+    }
+
+    static List<T> Clean<T>(List<T>? list) where T : class
+    {
+        var kept = (list ?? new()).Where(x => x != null).ToList();
+        kept.ForEach(NoNullText);
+        return kept;
+    }
+
+    static void NoNullText(object o)
+    {
+        foreach (var p in o.GetType().GetProperties())
+            if (p.PropertyType == typeof(string) && p.CanWrite && p.GetValue(o) == null) p.SetValue(o, "");
     }
 
     static readonly object SaveLock = new();
@@ -232,10 +310,21 @@ public static class ConfigStore
     {
         var path = ConfigPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        ConfigBackup.Before(path, ConfigBackup.SaveGap);
+        WriteSafely(path, ToJson(cfg));
+    }
+
+    /// <summary>Writes to a temporary file, makes sure it's really on the disk, then swaps it in, so a crash or power cut never leaves half a file.</summary>
+    public static void WriteSafely(string path, string text)
+    {
         var tmp = path + ".tmp";
         try
         {
-            File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
+            using (var fs = File.Create(tmp))
+            {
+                fs.Write(Encoding.UTF8.GetBytes(text));
+                fs.Flush(flushToDisk: true);
+            }
             File.Move(tmp, path, overwrite: true);
         }
         catch { try { File.Delete(tmp); } catch { } throw; }

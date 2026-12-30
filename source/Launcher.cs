@@ -32,7 +32,8 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
         return login.Subscriptions.Where(s => s.Game.Equals(svc.Local.GameName, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
-    public async Task<Process> LaunchAsync(CharacterEntry ch, CancellationToken ct)
+    /// <param name="retry">Try again when DDO's servers hiccup. Off once an earlier character has already used up its tries.</param>
+    public async Task<Process> LaunchAsync(CharacterEntry ch, CancellationToken ct, bool retry = true)
     {
         var account = cfg.FindAccount(ch.AccountId) ?? throw new LauncherException($"'{ch.DisplayName}' has no account set.");
         if (!account.HasPassword) throw new LauncherException($"Account '{account.Username}' has no saved password.");
@@ -45,8 +46,10 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
             throw new LauncherException($"Account '{account.Username}' is already in game ({other}). Close that game window first; logging in again would kick it.");
         }
 
+        Task<T> Try<T>(string what, Func<Task<T>> step) => Retry.RunAsync(step, what, m => log($"{who}: {m}"), retry, ct);
+
         var gameDir = GameDirFor(ch);
-        var svc = await GetServicesAsync(gameDir, ct);
+        var svc = await Try("DDO's server list", () => GetServicesAsync(gameDir, ct));
 
         // World
         var serverName = string.IsNullOrWhiteSpace(ch.Server) ? cfg.DefaultServer : ch.Server;
@@ -56,7 +59,8 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
 
         // Login
         log($"{who}: logging in...");
-        var login = await Gls.LoginAccountAsync(svc.Datacenter.AuthServer, account.Username, account.GetPassword(), ct);
+        var password = account.GetPassword();
+        var login = await Try("The login server", () => Gls.LoginAccountAsync(svc.Datacenter.AuthServer, account.Username, password, ct));
         var subs = login.Subscriptions.Where(s => s.Game.Equals(svc.Local.GameName, StringComparison.OrdinalIgnoreCase)).ToList();
         if (subs.Count == 0) throw new LauncherException($"Account '{account.Username}' has no DDO subscription.");
         Subscription sub;
@@ -73,14 +77,14 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
         }
 
         // World status + queue
-        var status = await Gls.GetWorldStatusAsync(world, svc.Local.DataCenterServiceUrl, ct);
+        var status = await Try(world.Name, () => Gls.GetWorldStatusAsync(world, svc.Local.DataCenterServiceUrl, ct));
         var queueUrl = Get(svc.Remote, "WorldQueue.LoginQueue.URL") ?? throw new LauncherException("Launcher config has no WorldQueue.LoginQueue.URL.");
         var queueParams = Get(svc.Remote, "WorldQueue.TakeANumber.Parameters") ?? "";
         var started = DateTime.UtcNow;
         long lastAhead = -1;
         while (true)
         {
-            var (num, serving) = await Gls.TakeANumberAsync(queueUrl, queueParams, sub.Name, login.Ticket, status.QueueUrl, ct);
+            var (num, serving) = await Try("The login queue", () => Gls.TakeANumberAsync(queueUrl, queueParams, sub.Name, login.Ticket, status.QueueUrl, ct));
             if (num <= serving) break;
             var ahead = num - serving;
             if (ahead != lastAhead) log($"{who}: in login queue for {world.Name}, {ahead} ahead...");
@@ -121,7 +125,7 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
     }
 
     /// <summary>Window spot for this launch: exact/preset spot when windowed, whole monitor for borderless fullscreen.</summary>
-    static Rectangle? PlacementFor(CharacterEntry ch)
+    internal static Rectangle? PlacementFor(CharacterEntry ch)
     {
         if (ch.Placement == PlacementKind.None) return null;
         switch (ch.DisplayMode)
@@ -184,15 +188,16 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
         return target;
     }
 
-    static string SafePrefsName(CharacterEntry c) => string.Concat((c.Name == "" ? c.Id : c.Name).Split(Path.GetInvalidFileNameChars()));
+    static string FileSafe(string s) => string.Concat(s.Split(Path.GetInvalidFileNameChars()));
+    static string SafePrefsName(CharacterEntry c) => FileSafe(c.Name.Trim() == "" ? c.Id : c.Name);
 
-    /// <summary>The character's name, plus a bit of its ID if one higher in the list has the same name (say, on another server),
-    /// so two games never share a settings file.</summary>
-    string PrefsName(CharacterEntry ch)
+    /// <summary>The character's name. If others have the same name (say, on another server), every one of them also gets a bit of its
+    /// own ID, so two games never share a settings file and moving characters in the list changes nothing.</summary>
+    internal string PrefsName(CharacterEntry ch)
     {
         var safe = SafePrefsName(ch);
-        var first = cfg.Characters.FirstOrDefault(c => SafePrefsName(c).Equals(safe, StringComparison.OrdinalIgnoreCase));
-        return first == null || first.Id == ch.Id ? safe : $"{safe}-{ch.Id[..Math.Min(8, ch.Id.Length)]}";
+        bool shared = cfg.Characters.Any(c => c.Id != ch.Id && SafePrefsName(c).Equals(safe, StringComparison.OrdinalIgnoreCase));
+        return shared ? $"{safe}-{FileSafe(ch.Id[..Math.Min(8, ch.Id.Length)])}" : safe;
     }
 
     static WorldInfo? FindWorld(List<WorldInfo> worlds, string name)

@@ -23,6 +23,17 @@ public sealed record HotkeyChoice(string Label, uint Mods, Keys Key)
         new("Pause", 0, Keys.Pause),
     };
 
+    /// <summary>Choices for "Log raid". Off unless you pick one.</summary>
+    public static readonly HotkeyChoice[] LogRaid =
+    {
+        new("Off", 0, Keys.None),
+        new("Ctrl+Alt+R", Ctrl | Alt, Keys.R),
+        new("Ctrl+Alt+L", Ctrl | Alt, Keys.L),
+        new("Ctrl+Shift+F12", Ctrl | Shift, Keys.F12),
+        new("Ctrl+Alt+F12", Ctrl | Alt, Keys.F12),
+    };
+    public static HotkeyChoice FindLogRaid(string? label) => LogRaid.FirstOrDefault(c => c.Label == label) ?? LogRaid[0];
+
     public static HotkeyChoice Find(string? label) =>
         Cycle.FirstOrDefault(c => c.Label == label) ?? Cycle[1];
 }
@@ -31,7 +42,7 @@ public sealed record HotkeyChoice(string Label, uint Mods, Keys Key)
 sealed class WindowCycler
 {
     public const int WM_HOTKEY = 0x0312;
-    const int IdNext = 1, IdPrev = 2, IdJumpBase = 10; // 11..19 = Ctrl+Alt+1..9
+    const int IdNext = 1, IdPrev = 2, IdLogRaid = 3, IdJumpBase = 10; // 11..19 = Ctrl+Alt+1..9
 
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -46,6 +57,8 @@ sealed class WindowCycler
     readonly Action<string> _log;
     IntPtr _hwnd;
     readonly List<int> _registered = new();
+    /// <summary>What the "Log raid" key does.</summary>
+    public Action? OnLogRaid { get; set; }
 
     public WindowCycler(AppConfig cfg, Action<string> log) { _cfg = cfg; _log = log; }
 
@@ -99,6 +112,9 @@ sealed class WindowCycler
             if (!Reg(IdNext, c.Mods, c.Key)) problems.Add(c.Label);
             if (!Reg(IdPrev, c.Mods | HotkeyChoice.Shift, c.Key)) problems.Add("Shift+" + c.Label);
         }
+        var raid = HotkeyChoice.FindLogRaid(_cfg.RaidLogHotkey);
+        // Ctrl+Shift+F12 is already "previous window" if Ctrl+F12 is the switching key.
+        if (raid.Key != Keys.None && !Reg(IdLogRaid, raid.Mods, raid.Key)) problems.Add(raid.Label);
         if (_cfg.JumpHotkeys)
             for (int i = 1; i <= 9; i++)
                 if (!Reg(IdJumpBase + i, HotkeyChoice.Ctrl | HotkeyChoice.Alt, Keys.D0 + i)) problems.Add($"Ctrl+Alt+{i}");
@@ -133,6 +149,7 @@ sealed class WindowCycler
     {
         if (id == IdNext) { Step(+1); return true; }
         if (id == IdPrev) { Step(-1); return true; }
+        if (id == IdLogRaid) { OnLogRaid?.Invoke(); return true; }
         if (id > IdJumpBase && id <= IdJumpBase + 9) { Jump(id - IdJumpBase); return true; }
         return false;
     }

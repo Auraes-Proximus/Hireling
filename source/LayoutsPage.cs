@@ -51,12 +51,12 @@ sealed class LayoutPreview : Control
             using var pen = new Pen(Color.FromArgb(150, 140, 160, 190));
             g.FillRectangle(fill, r); g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
             if (r.Width > 26 && r.Height > 10)
-                TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), small, Rectangle.Round(r), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), small, Rectangle.Round(r), Theme.GlowText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
         foreach (var el in Layout.Elements.Where(el => el.IsHotbar && el.W > 0 && el.H > 0))
         {
             var r = Map(scr, el);
-            using var fill = new SolidBrush(Color.FromArgb(el.Id == "ShortcutsBar" ? 200 : 150, Theme.Gold));
+            using var fill = new SolidBrush(Color.FromArgb(el.Id == "ShortcutsBar" ? 200 : 150, Theme.Glow));
             g.FillRectangle(fill, r);
             using var slot = new Pen(Color.FromArgb(120, 20, 20, 20));
             if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y, x, r.Bottom); }
@@ -415,7 +415,7 @@ sealed class NewLayoutDialog : Form
     readonly NumericUpDown _chats = new() { Minimum = 0, Maximum = DdoLayout.MaxChats, Value = 2, Width = 70 };
     readonly ComboBox _arr = new DarkComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox _from = new DarkComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly Label _err = new() { AutoSize = true, ForeColor = Color.FromArgb(230, 110, 100), Margin = new Padding(3, 4, 3, 0) };
+    readonly Label _err = new() { AutoSize = true, ForeColor = Theme.Error, Margin = new Padding(3, 4, 3, 0) };
     readonly List<DdoLayout> _layouts;
     bool _nameEdited, _filling;
 

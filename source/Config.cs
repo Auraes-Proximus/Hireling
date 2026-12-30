@@ -23,6 +23,8 @@ public sealed class AppConfig
     public bool JumpHotkeys { get; set; } = true;
     public bool SeenNotice { get; set; }
     public bool LogCollapsed { get; set; }
+    /// <summary>Colour theme (a Palette Id). Empty = the default, Lantern.</summary>
+    public string Theme { get; set; } = "";
     public bool ShowBonusDays { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
     public bool CloseToTray { get; set; }

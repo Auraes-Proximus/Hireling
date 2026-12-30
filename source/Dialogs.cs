@@ -267,7 +267,7 @@ sealed class CharacterDialog : Form
 
     bool Save()
     {
-        _err.ForeColor = Color.IndianRed;
+        _err.ForeColor = Theme.Error;
         if (_account.SelectedItem is not Account a) { _err.Text = "Add an account first (Accounts tab)."; return false; }
         if (_name.Text.Trim().Contains(' ')) { _err.Text = "DDO character names have no spaces."; return false; }
         var size = _size.Text.Trim();
@@ -311,7 +311,7 @@ sealed class TimerDialog : Form
     readonly NumericUpDown _d = new() { Minimum = 0, Maximum = 30, Width = 56 };
     readonly NumericUpDown _h = new() { Minimum = 0, Maximum = 23, Width = 56 };
     readonly NumericUpDown _m = new() { Minimum = 0, Maximum = 59, Width = 56 };
-    readonly Label _err = new() { AutoSize = true, ForeColor = Color.FromArgb(230, 110, 100) };
+    readonly Label _err = new() { AutoSize = true, ForeColor = Theme.Error };
     readonly Label _find = new() { AutoSize = true, Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 0, 3, 2) };
     readonly AppConfig _cfg;
     readonly List<CharacterEntry> _chars;

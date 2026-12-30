@@ -56,6 +56,7 @@ static class Program
             MessageBox.Show($"Couldn't read {ConfigStore.ConfigPath}:\n{ex.Message}", "Hireling", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        Theme.Use(cfg.Theme);
         Application.Run(new MainForm(cfg, StartupOptions.Parse(args)));
     }
 }

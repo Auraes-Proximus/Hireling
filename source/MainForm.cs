@@ -75,6 +75,7 @@ sealed partial class MainForm : Form
         (GameCloseAction.AskAlways, "Offer to log back in whenever a game closes"),
         (GameCloseAction.Nothing, "Do nothing"),
     };
+    readonly ThemePicker _themes = new();
     readonly WindowCycler _cycler;
     DateTime _closingAllUntil;
     // Log + status
@@ -111,7 +112,7 @@ sealed partial class MainForm : Form
         var split = _split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, FixedPanel = FixedPanel.Panel2, SplitterWidth = 4, BackColor = Theme.Back };
         split.Panel1.Controls.Add(body);
         _logWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 10) };
-        var logCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 6, 8), Fill = Color.FromArgb(24, 25, 30) };
+        var logCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 6, 8), Fill = Theme.LogBack };
         logCard.Controls.Add(_log);
         _logWrap.Controls.Add(logCard);
         split.Panel2.Controls.Add(_logWrap);
@@ -129,7 +130,7 @@ sealed partial class MainForm : Form
         DdoLayout.UseGameFolder(cfg.GameDirectory);
 
         Theme.Apply(this);
-        _log.BackColor = Color.FromArgb(24, 25, 30); _log.ForeColor = Theme.Muted; _log.Font = Theme.Mono; _log.BorderStyle = BorderStyle.None;
+        _log.BackColor = Theme.LogBack; _log.ForeColor = Theme.Muted; _log.Font = Theme.Mono; _log.BorderStyle = BorderStyle.None;
         Theme.StyleListView(_chars);
         Theme.StyleListView(_accounts);
         _status.RightText = $"Hireling v{Version}";
@@ -390,6 +391,12 @@ sealed partial class MainForm : Form
         Note("Reads DDO's official launcher news (the same feed the official launcher shows) every 30 minutes and lights up while a bonus is running.");
         stack.Controls.Add(Ui.Section("Game", Icons.Game, g));
 
+        // Appearance
+        NewGrid();
+        var themeHint = new Label { AutoSize = true, Tag = "muted", Margin = new Padding(3, 0, 3, 6), Text = "Pick a color theme. It changes right away and is remembered." };
+        foreach (var c in new Control[] { themeHint, _themes }) { g.Controls.Add(c, 0, r++); g.SetColumnSpan(c, 3); }
+        stack.Controls.Add(Ui.Section("Appearance", "\uE790", g));   // Color
+
         // Launching
         NewGrid();
         Row("Default server", _defaultServer, Ui.Btn("Refresh list", async (_, _) => await LoadServersAsync(refresh: true), glyph: Icons.Refresh, quiet: true));
@@ -450,6 +457,7 @@ sealed partial class MainForm : Form
         _cycleKey.SelectedIndexChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle); };
         _jumpKeys.CheckedChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle); };
         _onClose.SelectedIndexChanged += (_, _) => SaveSettings();
+        _themes.Picked += id => { _cfg.Theme = id; Theme.Use(id); Save(); };
         _updateRepo.Leave += (_, _) => SaveSettings();
         foreach (var cb in new[] { _x64, _rename, _updateFirst, _highRes, _trayBox, _closeTrayBox, _updatesBox })
             cb.CheckedChanged += (_, _) => SaveSettings();
@@ -513,7 +521,8 @@ sealed partial class MainForm : Form
         Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done. Hireling never reads the game for these.");
         Section("Tags and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server or tags match. Ticked characters stay ticked while hidden.");
         Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. To get the newest Hireling, press Update Hireling at the top right; it lights up when there's a new one. It downloads, installs and restarts by itself, and your accounts and settings are kept.");
-        Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a gold pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
+        Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a colored pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
+        Section("Colors", "\uE790", "Pick a color theme under Settings > Appearance. Lantern is the original look.");
         Section("If a game crashes", Icons.Shield, "Hireling offers to log that character back in. Change this under Settings > When a game closes.");
         Section("Your passwords", Icons.Lock, "Stored encrypted with your Windows login (DPAPI) and only ever sent to DDO's own login servers over HTTPS. Copying Hireling's settings file to another PC or user won't reveal them.");
         Section("Legal", Icons.Info, Disclaimer);
@@ -1166,6 +1175,8 @@ sealed partial class MainForm : Form
         _cycleKey.SelectedItem = HotkeyChoice.Find(_cfg.CycleHotkey);
         _jumpKeys.Checked = _cfg.JumpHotkeys;
         _onClose.SelectedIndex = Math.Max(0, Array.FindIndex(CloseChoices, c => c.Value == _cfg.OnGameClose));
+        _themes.Show(_cfg.Theme);
+        Theme.Use(_cfg.Theme);
         _loadingSettings = false;
     }
 

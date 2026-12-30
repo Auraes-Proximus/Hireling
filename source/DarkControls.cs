@@ -43,6 +43,13 @@ sealed class DarkComboBox : ComboBox
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        StyleList();
+    }
+
+    /// <summary>Gives the drop-down part scrollbars that match the theme.</summary>
+    public void StyleList()
+    {
+        if (!IsHandleCreated) return;
         try
         {
             var info = new COMBOBOXINFO { cbSize = Marshal.SizeOf<COMBOBOXINFO>() };
@@ -249,8 +256,8 @@ sealed class AppStatusBar : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool busy = _message != "";
         var dot = new RectangleF(14, Height / 2f - 4, 8, 8);
-        using (var glow = new SolidBrush(Color.FromArgb(55, busy ? Theme.Gold : Theme.Good))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
-        using (var b = new SolidBrush(busy ? Theme.Gold : Theme.Good)) g.FillEllipse(b, dot);
+        using (var glow = new SolidBrush(Color.FromArgb(55, busy ? Theme.Warn : Theme.Good))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
+        using (var b = new SolidBrush(busy ? Theme.Warn : Theme.Good)) g.FillEllipse(b, dot);
         var rightW = TextRenderer.MeasureText(_right, Font).Width + 16;
         TextRenderer.DrawText(g, busy ? _message : _idle, Font, new Rectangle(30, 0, Math.Max(0, Width - 30 - rightW), Height),
             busy ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);

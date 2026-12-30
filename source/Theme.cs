@@ -3,22 +3,90 @@ using System.Runtime.InteropServices;
 
 namespace DDOLauncher;
 
-/// <summary>Modern dark theme: charcoal surfaces, warm gold accent, crimson for the main action.</summary>
+/// <summary>The look: colours of the chosen theme (see Palette.cs), fonts and shared drawing.</summary>
 static class Theme
 {
-    public static readonly Color Back = Color.FromArgb(19, 20, 24);
-    public static readonly Color Surface = Color.FromArgb(29, 31, 37);     // cards
-    public static readonly Color Field = Color.FromArgb(38, 41, 49);       // inputs, buttons
-    public static readonly Color FieldHover = Color.FromArgb(48, 52, 62);
-    public static readonly Color Border = Color.FromArgb(56, 60, 71);
-    public static readonly Color Text = Color.FromArgb(236, 234, 230);
-    public static readonly Color Muted = Color.FromArgb(150, 156, 168);
-    public static readonly Color Gold = Color.FromArgb(222, 175, 70);
-    public static readonly Color Crimson = Color.FromArgb(176, 38, 34);
-    public static readonly Color CrimsonHot = Color.FromArgb(204, 56, 46);
-    public static readonly Color RowAlt = Color.FromArgb(33, 35, 42);
-    public static readonly Color Select = Color.FromArgb(64, 54, 32);
-    public static readonly Color Good = Color.FromArgb(110, 190, 120);
+    /// <summary>The colours in use. Everything below reads from it, so painting code always gets the current theme.</summary>
+    public static Palette Current { get; private set; } = Palette.All[0];
+
+    public static Color Back => Current.Back;
+    public static Color Surface => Current.Surface;     // cards
+    public static Color Field => Current.Field;         // inputs, buttons
+    public static Color FieldHover => Current.FieldHover;
+    public static Color Border => Current.Border;
+    public static Color Text => Current.Text;
+    public static Color Muted => Current.Muted;
+    public static Color Disabled => Current.Disabled;
+    /// <summary>The accent. Gold in the default theme, blue, green and so on in others.</summary>
+    public static Color Gold => Current.Accent;
+    /// <summary>The main button. Crimson in the default theme.</summary>
+    public static Color Crimson => Current.Primary;
+    public static Color CrimsonHot => Current.PrimaryHot;
+    public static Color RowAlt => Current.RowAlt;
+    public static Color Select => Current.Select;
+    public static Color LogBack => Current.LogBack;
+    public static Color Good => Current.Good;
+    public static Color Warn => Current.Warn;
+    public static Color Bad => Current.Bad;
+    public static Color Error => Current.Error;
+    /// <summary>Accent and text for drawing over the game or the layout preview, which are dark in every theme.</summary>
+    public static Color Glow => Current.Glow;
+    public static readonly Color GlowText = Color.FromArgb(236, 234, 230);
+
+    /// <summary>Switches theme, recolouring every open window straight away.</summary>
+    public static void Use(string? id)
+    {
+        var next = Palette.Find(id);
+        if (next == Current) return;
+        var old = Current;
+        var forms = Application.OpenForms.Cast<Form>().ToList();
+        // Read all the colours first: a control with no colour of its own reports its parent's.
+        var changes = new List<Action>();
+        foreach (var f in forms) Recolor(f, old, next, changes);
+        Current = next;
+        foreach (var change in changes) change();
+        foreach (var f in forms) { PaintTitleBar(f); f.Invalidate(true); }
+    }
+
+    /// <summary>The same role in the new theme, or null if the colour isn't one of the theme's.</summary>
+    static Color? Swap(Color c, Palette a, Palette b)
+    {
+        int v = c.ToArgb();
+        (Color From, Color To)[] roles =
+        {
+            (a.Back, b.Back), (a.Surface, b.Surface), (a.Field, b.Field), (a.LogBack, b.LogBack), (a.Border, b.Border),
+            (a.Text, b.Text), (a.Muted, b.Muted), (a.Accent, b.Accent), (a.Good, b.Good), (a.Bad, b.Bad), (a.Error, b.Error),
+        };
+        foreach (var (from, to) in roles) if (from.ToArgb() == v) return to;
+        return null;
+    }
+
+    static void Recolor(Control c, Palette a, Palette b, List<Action> changes)
+    {
+        if (c is Card card)
+        {
+            if (Swap(card.Fill, a, b) is { } fill) changes.Add(() => card.Fill = fill);
+            if (Swap(card.Stroke, a, b) is { } stroke) changes.Add(() => card.Stroke = stroke);
+        }
+        else if (Swap(c.BackColor, a, b) is { } back) changes.Add(() => c.BackColor = back);
+        if (Swap(c.ForeColor, a, b) is { } fore) changes.Add(() => c.ForeColor = fore);
+        if (c is DarkComboBox combo) changes.Add(combo.StyleList);
+        else if (c is TextBox { Multiline: true } or ListView or ListBox or ScrollableControl { AutoScroll: true })
+            changes.Add(() => { if (c.IsHandleCreated) DarkScroll(c.Handle); });
+        if (c.ContextMenuStrip is { } menu) RecolorMenu(menu, a, b, changes);
+        foreach (Control child in c.Controls) Recolor(child, a, b, changes);
+    }
+
+    static void RecolorMenu(ToolStrip menu, Palette a, Palette b, List<Action> changes)
+    {
+        if (Swap(menu.BackColor, a, b) is { } back) changes.Add(() => menu.BackColor = back);
+        if (Swap(menu.ForeColor, a, b) is { } fore) changes.Add(() => menu.ForeColor = fore);
+        foreach (ToolStripItem item in menu.Items)
+        {
+            if (Swap(item.ForeColor, a, b) is { } text) changes.Add(() => item.ForeColor = text);
+            if (item is ToolStripDropDownItem { HasDropDownItems: true } sub) RecolorMenu(sub.DropDown, a, b, changes);
+        }
+    }
 
     public static readonly Font Body = new("Segoe UI", 9.75f);
     public static readonly Font BodyBold = new("Segoe UI Semibold", 9.75f);
@@ -72,7 +140,7 @@ static class Theme
         return Back;
     }
 
-    /// <summary>Dark scrollbars (Windows 10 1809+ and Windows 11); harmless elsewhere.</summary>
+    /// <summary>Scrollbars to match the theme (Windows 10 1809+ and Windows 11); harmless elsewhere.</summary>
     public static void DarkScroll(Control c)
     {
         if (c.IsHandleCreated) DarkScroll(c.Handle);
@@ -82,7 +150,7 @@ static class Theme
     public static void DarkScroll(IntPtr hwnd)
     {
         if (!DarkSupported) return;
-        try { AllowDarkModeForWindow(hwnd, true); SetWindowTheme(hwnd, "DarkMode_Explorer", null); } catch { }
+        try { AllowDarkModeForWindow(hwnd, !Current.Light); SetWindowTheme(hwnd, Current.Light ? "Explorer" : "DarkMode_Explorer", null); } catch { }
     }
 
     static bool DarkSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763);
@@ -100,21 +168,24 @@ static class Theme
 
     public static void DarkTitleBar(Form f)
     {
-        f.HandleCreated += (_, _) =>
+        f.HandleCreated += (_, _) => PaintTitleBar(f);
+    }
+
+    static void PaintTitleBar(Form f)
+    {
+        if (!f.IsHandleCreated || f.FormBorderStyle == FormBorderStyle.None) return;
+        try
         {
-            try
-            {
-                int on = 1;
-                DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int));          // dark mode
-                int round = 2;
-                DwmSetWindowAttribute(f.Handle, 33, ref round, sizeof(int));       // rounded corners (Win11)
-                int caption = ColorTranslator.ToWin32(Back);
-                DwmSetWindowAttribute(f.Handle, 35, ref caption, sizeof(int));     // caption colour (Win11)
-                int border = ColorTranslator.ToWin32(Border);
-                DwmSetWindowAttribute(f.Handle, 34, ref border, sizeof(int));      // border colour (Win11)
-            }
-            catch { }
-        };
+            int on = Current.Light ? 0 : 1;
+            DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int));          // dark mode
+            int round = 2;
+            DwmSetWindowAttribute(f.Handle, 33, ref round, sizeof(int));       // rounded corners (Win11)
+            int caption = ColorTranslator.ToWin32(Back);
+            DwmSetWindowAttribute(f.Handle, 35, ref caption, sizeof(int));     // caption colour (Win11)
+            int border = ColorTranslator.ToWin32(Border);
+            DwmSetWindowAttribute(f.Handle, 34, ref border, sizeof(int));      // border colour (Win11)
+        }
+        catch { }
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -235,7 +306,7 @@ static class Theme
         using (var p = new Pen(on ? Gold : Border, 1.2f)) g.DrawPath(p, path);
         if (on)
         {
-            using var tick = new Pen(Color.FromArgb(30, 24, 12), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            using var tick = new Pen(Current.OnAccent, 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             float s = box.Width / 16f;
             g.DrawLines(tick, new[] { new PointF(box.X + 4 * s, box.Y + 8.5f * s), new PointF(box.X + 7 * s, box.Y + 11.5f * s), new PointF(box.X + 12.5f * s, box.Y + 5 * s) });
         }
@@ -337,7 +408,7 @@ sealed class RoundButton : Button
         Color fill, border, text;
         if (Primary)
         {
-            fill = !Enabled ? Color.FromArgb(64, 40, 42) : _down ? Theme.Crimson : _hover ? Theme.CrimsonHot : Theme.Crimson;
+            fill = !Enabled ? Theme.Current.PrimaryOff : _down ? Theme.Crimson : _hover ? Theme.CrimsonHot : Theme.Crimson;
             border = Color.Transparent;
             text = Enabled ? Color.White : Theme.Muted;
         }
@@ -351,13 +422,13 @@ sealed class RoundButton : Button
         {
             fill = !Enabled ? Color.Transparent : _down ? Theme.Field : _hover ? Theme.Surface : Color.Transparent;
             border = Enabled ? (_hover ? Theme.Muted : Theme.Border) : Theme.Surface;
-            text = !Enabled ? Color.FromArgb(95, 100, 110) : _hover ? Theme.Text : Theme.Muted;
+            text = !Enabled ? Theme.Disabled : _hover ? Theme.Text : Theme.Muted;
         }
         else
         {
             fill = !Enabled ? Theme.Surface : _down ? Theme.Border : _hover ? Theme.FieldHover : Theme.Field;
             border = Enabled ? Theme.Border : Theme.Surface;
-            text = Enabled ? Theme.Text : Color.FromArgb(95, 100, 110);
+            text = Enabled ? Theme.Text : Theme.Disabled;
         }
         using (var path = Theme.Round(r, 8))
         {
@@ -490,7 +561,7 @@ sealed class Banner : Panel
     }
 }
 
-/// <summary>Dark colours for context menus.</summary>
+/// <summary>Theme colours for context menus.</summary>
 sealed class DarkMenuColors : ProfessionalColorTable
 {
     public override Color ToolStripDropDownBackground => Theme.Surface;
@@ -508,7 +579,7 @@ sealed class DarkMenuColors : ProfessionalColorTable
 sealed class ServerLight : Control
 {
     readonly ToolTip _tip = new() { InitialDelay = 200, AutoPopDelay = 20000 };
-    Color _dot = Theme.Muted;
+    Func<Color> _dot = () => Theme.Muted;   // looked up when painting, so it follows the theme
     string _label = "Checking...";
     string _prefix = "";
 
@@ -533,23 +604,23 @@ sealed class ServerLight : Control
         Invalidate();
     }
 
-    public void SetChecking() { _dot = Theme.Muted; SetLabel(_prefix == "" ? "Checking..." : _prefix + ": checking..."); }
+    public void SetChecking() { _dot = () => Theme.Muted; SetLabel(_prefix == "" ? "Checking..." : _prefix + ": checking..."); }
 
     public void SetUnknown(string why)
     {
         if (InvokeRequired) { BeginInvoke(() => SetUnknown(why)); return; }
-        _dot = Theme.Muted; SetLabel(why); _tip.SetToolTip(this, why + "\n" + ClickHint);
+        _dot = () => Theme.Muted; SetLabel(why); _tip.SetToolTip(this, why + "\n" + ClickHint);
     }
 
     public void SetHealth(WorldHealth? main, IEnumerable<WorldHealth> all)
     {
         if (InvokeRequired) { BeginInvoke(() => SetHealth(main, all)); return; }
-        static (Color, string) Look(WorldHealth h) => h.State switch
+        static (Func<Color>, string) Look(WorldHealth h) => h.State switch
         {
-            WorldState.Up => (Theme.Good, "online"),
-            WorldState.Busy => (Theme.Gold, h.Queue > 0 ? $"queue {h.Queue}" : "busy"),
-            WorldState.Locked => (Theme.Muted, "closed"),
-            _ => (Color.FromArgb(220, 70, 60), "offline"),
+            WorldState.Up => (() => Theme.Good, "online"),
+            WorldState.Busy => (() => Theme.Warn, h.Queue > 0 ? $"queue {h.Queue}" : "busy"),
+            WorldState.Locked => (() => Theme.Muted, "closed"),
+            _ => (() => Theme.Bad, "offline"),
         };
         if (main == null) { SetUnknown("No servers found"); return; }
         var (c, word) = Look(main);
@@ -572,8 +643,8 @@ sealed class ServerLight : Control
         using (var p = new Pen(Theme.Border))
         { g.FillPath(b, path); g.DrawPath(p, path); }
         var dot = new RectangleF(pill.X + 11, pill.Y + pillH / 2f - 5, 10, 10);
-        using (var glow = new SolidBrush(Color.FromArgb(60, _dot))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
-        using (var b = new SolidBrush(_dot)) g.FillEllipse(b, dot);
+        using (var glow = new SolidBrush(Color.FromArgb(60, _dot()))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
+        using (var b = new SolidBrush(_dot())) g.FillEllipse(b, dot);
         TextRenderer.DrawText(g, _label, Font, new Rectangle((int)(pill.X + 27), (int)pill.Y, textSize.Width + 4, pillH), Theme.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }

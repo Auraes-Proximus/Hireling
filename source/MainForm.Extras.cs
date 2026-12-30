@@ -148,6 +148,7 @@ sealed partial class MainForm
     {
         foreach (var old in menu.Items.Cast<ToolStripItem>().ToList()) old.Dispose();   // also takes it off the menu
         menu.Items.Clear();
+        menu.BackColor = Theme.Surface; menu.ForeColor = Theme.Text;
         ToolStripMenuItem Item(string text, Action a, bool enabled = true)
         {
             var i = new ToolStripMenuItem(text) { ForeColor = Theme.Text, Enabled = enabled };

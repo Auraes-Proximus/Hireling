@@ -18,6 +18,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **Timers tab:** pick a raid (type part of its name to jump to it) and Hireling counts down the 2 day 18 hour raid lockout per character, with a pop-up when it's done.
 - **Tags and filter:** tag characters (e.g. "raid", "farm") and filter the Party list by name, tag, account or server.
 - **Bonus days:** a pill in the header shows when a DDO bonus event (from the official launcher news feed) is running and until when.
+- **Color themes:** seven looks under Settings > Appearance, including a light one. Lantern (charcoal, gold and crimson) is the default.
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
 - **Update Hireling** (button at the top right): gets the newest version from this GitHub page, checks it, installs it and restarts, keeping your settings. Hireling also looks by itself when it starts and lights the button up when there's a new version; you can turn that off under Settings > Tray and updates.
 - **Help tab:** short how-to for everything.

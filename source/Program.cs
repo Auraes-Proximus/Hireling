@@ -56,6 +56,7 @@ static class Program
             if (Recover(ex) is not { } saved) return;
             cfg = saved;
         }
+        Theme.Use(cfg.Theme);
         ConfigBackup.Before(ConfigStore.ConfigPath, TimeSpan.FromMinutes(30));
         Application.Run(new MainForm(cfg, StartupOptions.Parse(args)));
     }

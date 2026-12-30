@@ -211,7 +211,7 @@ sealed class LogRaidDialog : Form
 
     bool Check()
     {
-        _err.ForeColor = Color.FromArgb(230, 110, 100);
+        _err.ForeColor = Theme.Error;
         if (RaidName == "") { _err.Text = "Pick a raid."; return false; }
         if (Chosen.Count == 0) { _err.Text = "Tick who was in the raid."; return false; }
         if (Minutes <= 0) { _err.Text = "Set the time left."; return false; }

@@ -481,7 +481,7 @@ sealed class GhostForm : Form
         }
 
         if (_multi.Count > 1)
-            using (var pen = new Pen(Theme.Gold, 2))
+            using (var pen = new Pen(Theme.Glow, 2))
                 foreach (var x in Selected()) { var r = Disp(Px(x)); g.DrawRectangle(pen, r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2); }
         else if (_sel != null && IsShownEl(_sel)) DrawSelection(g, _sel);
         if (_band is { } band)
@@ -491,7 +491,7 @@ sealed class GhostForm : Form
             g.FillRectangle(bf, band); g.DrawRectangle(bp, band);
         }
 
-        using var frame = new Pen(Color.FromArgb(200, Theme.Gold), 2);
+        using var frame = new Pen(Color.FromArgb(200, Theme.Glow), 2);
         g.DrawRectangle(frame, 1, 1, ClientSize.Width - 2, ClientSize.Height - 2);
     }
 
@@ -500,10 +500,10 @@ sealed class GhostForm : Form
         var r = Disp(Px(el));
         bool hot = (_hover != null && el.El == _hover.El) || _multi.Contains(el.El);
         using var fill = new SolidBrush(Color.FromArgb(hot ? 110 : 75, 90, 110, 140));
-        using var pen = new Pen(hot ? Theme.Text : Color.FromArgb(200, 150, 170, 200));
+        using var pen = new Pen(hot ? Theme.GlowText : Color.FromArgb(200, 150, 170, 200));
         g.FillRectangle(fill, r); g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
         if (r.Width > 30 && r.Height > 12)
-            TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), font, Rectangle.Round(r), Theme.Text,
+            TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), font, Rectangle.Round(r), Theme.GlowText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 
@@ -511,7 +511,7 @@ sealed class GhostForm : Form
     {
         var r = Disp(Px(el));
         bool hot = (_hover != null && el.El == _hover.El) || _multi.Contains(el.El);
-        using var fill = new SolidBrush(Color.FromArgb(hot ? 210 : (el.Id == "ShortcutsBar" ? 180 : 140), Theme.Gold));
+        using var fill = new SolidBrush(Color.FromArgb(hot ? 210 : (el.Id == "ShortcutsBar" ? 180 : 140), Theme.Glow));
         g.FillRectangle(fill, r);
         using var slot = new Pen(Color.FromArgb(110, 20, 20, 20));
         if (r.Height > r.Width * 2) { if (r.Height > 40) for (int i = 1; i < 10; i++) { var y = r.Y + r.Height * i / 10; g.DrawLine(slot, r.X + 2, y, r.Right - 2, y); } }
@@ -528,10 +528,10 @@ sealed class GhostForm : Form
     {
         var px = Px(el);
         var r = Disp(px);
-        using (var pen = new Pen(Theme.Gold, 2)) g.DrawRectangle(pen, r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2);
+        using (var pen = new Pen(Theme.Glow, 2)) g.DrawRectangle(pen, r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2);
         if (!el.IsHotbar)
         {
-            using var b = new SolidBrush(Theme.Gold);
+            using var b = new SolidBrush(Theme.Glow);
             g.FillRectangle(b, HandleRect(el));
         }
         var text = $"{DdoLayout.Friendly(el.Id)}   x {px.X:0}  y {px.Y:0}   {px.Width:0} × {px.Height:0}";
@@ -640,7 +640,7 @@ sealed class GhostToolbar : Form
         var help = new Label
         {
             AutoSize = true, Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 2, 3, 0),
-            Text = "Drag to move · gold corner resizes · Ctrl+click or drag a box to pick several · Ctrl+A all · arrows nudge (Shift = 10) · Alt = no snapping · Ctrl+Z undo · Esc closes",
+            Text = "Drag to move · corner square resizes · Ctrl+click or drag a box to pick several · Ctrl+A all · arrows nudge (Shift = 10) · Alt = no snapping · Ctrl+Z undo · Esc closes",
         };
 
         var stack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };

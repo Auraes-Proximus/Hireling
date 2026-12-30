@@ -23,6 +23,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **Login hiccups:** if DDO's servers time out or answer with an error, Hireling tries again up to three times (after 2, 5 and 10 seconds). A wrong password is never retried.
 - **Backups:** the last 10 copies of your settings are kept automatically, and the newest is offered if the settings file is ever damaged. Settings > Your data also has export (without passwords by default), import and restore.
 - **Bonus days:** a pill in the header shows when a DDO bonus event (from the official launcher news feed) is running and until when.
+- **Color themes:** seven looks under Settings > Appearance, including a light one. Lantern (charcoal, gold and crimson) is the default.
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
 - **Update Hireling** (button at the top right): gets the newest version from this GitHub page, checks it, installs it and restarts, keeping your settings. Hireling also looks by itself when it starts and lights the button up when there's a new version; you can turn that off under Settings > Tray and updates.
 - **Help tab:** short how-to for everything.

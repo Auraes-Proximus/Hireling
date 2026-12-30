@@ -87,7 +87,10 @@ The largest file. It builds the tabs (Party, Accounts, UI Layouts, Settings, Hel
 The "Add account" and "Edit character" windows.
 
 ### Theme.cs: the look
-Colours, fonts, rounded buttons, the lantern logo (drawn in code, not an image), the tick boxes and the server lights.
+Fonts, rounded buttons, the lantern logo (drawn in code, not an image), the tick boxes and the server lights. It also switches theme: `Theme.Use` swaps the colours and recolours every open window.
+
+### Palette.cs and ThemePicker.cs: color themes
+Palette.cs lists the themes, each one a set of colours; the first is the default. To add a theme, copy a block and change its colours and Id. ThemePicker.cs draws the little previews under Settings > Appearance.
 
 ### Updater.cs: update from the launcher
 Checks the latest release on GitHub for a newer Hireling.exe and downloads it. Before installing, it works out the file's SHA-256 fingerprint and compares it with the one GitHub lists; if they differ, or the address isn't on github.com, nothing is installed. Then it renames the running copy to Hireling.exe.old, puts the new one in its place and restarts. Each release needs a tag like `v0.15.1` and the file `Hireling.exe` attached; GitHub makes the fingerprint by itself.

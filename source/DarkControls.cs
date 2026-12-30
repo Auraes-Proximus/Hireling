@@ -244,7 +244,17 @@ sealed class AppStatusBar : Control
     /// <summary>Shown (muted) when nothing is happening.</summary>
     public string IdleText { get => _idle; set { if (_idle != value) { _idle = value; Invalidate(); } } }
     public string RightText { get => _right; set { if (_right != value) { _right = value; Invalidate(); } } }
-    public bool LogOpen { get => _logOpen; set { _logOpen = value; _news = ""; _newsTimer.Stop(); Invalidate(); } }
+    public bool LogOpen
+    {
+        get => _logOpen;
+        set
+        {
+            _logOpen = value;
+            // A problem opens the log by itself; its line stays here for its ten seconds.
+            if (!value || !_problem) { _news = ""; _newsTimer.Stop(); }
+            Invalidate();
+        }
+    }
     public event Action? LogClicked;
 
     public AppStatusBar()

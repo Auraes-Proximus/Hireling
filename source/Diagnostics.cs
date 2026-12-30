@@ -59,9 +59,12 @@ sealed partial class Redactor
     // A profile folder with nothing after it. It can have spaces, so everything up to the end of the path goes.
     [GeneratedRegex("""(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+(?>[^\\/:*?"<>|\r\n]+)(?![\\/])""", RegexOptions.IgnoreCase)]
     private static partial Regex ProfileFolder();
-    // C:\..., \\server\... or %NAME%\..., up to the last slash. Folder names can have spaces and apostrophes.
-    [GeneratedRegex("""(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\(?=[^\s\\])|%[A-Za-z0-9_()]+%[\\/])(?:[^\\/:*?"<>|\r\n]*[\\/]+)*""")]
+    // C:\..., \\server\... or %NAME%\...: the folders up to the last slash, then the last part. Names can have spaces and apostrophes.
+    [GeneratedRegex("""(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\(?=[^\s\\])|%[A-Za-z0-9_()]+%[\\/])(?:[^\\/:*?"<>|\r\n]*[\\/]+)*(?<last>[^\\/:*?"<>|\r\n]*)""")]
     private static partial Regex Folders();
+    // A file name we can recognise, so a report still says which file it was about.
+    [GeneratedRegex("""^(?<name>(?:(?!\.\s).)*?)(?<ext>\.(?:exe|dll|ini|json|xml|log|bak|old|new|tmp|layout|launcherconfig|txt|zip|png|jpg|cs))(?![\p{L}\p{N}])""", RegexOptions.IgnoreCase)]
+    private static partial Regex FileName();
     [GeneratedRegex("""(?<=\) in ).*[\\/](?=[^\\/]+:line \d+)""")]
     private static partial Regex SourceFolder();
     // DPAPI data always starts with AQAAANCMnd8; other long runs could be tickets, keys or ids.
@@ -76,13 +79,28 @@ sealed partial class Redactor
     public string Clean(string text)
     {
         text = ProfileFolder().Replace(text, @"...\[Windows name]");
-        text = Folders().Replace(text, @"...\");
+        text = Folders().Replace(text, m => @"...\" + LastPart(m.Groups["last"].Value, quoted: m.Index > 0 && text[m.Index - 1] == '\''));
         text = SourceFolder().Replace(text, "");
         text = Secrets().Replace(text, "[removed]");
         if (_names.Count > 0) text = Finder().Replace(text, m => _names.GetValueOrDefault(Key(m), "[name]"));
         text = Emails().Replace(text, "[email]");
         text = Named().Replace(text, m => m.Value.StartsWith('[') && m.Value.EndsWith(']') ? m.Value : "[name]");
         return text;
+    }
+
+    /// <summary>What to keep of the end of a path. A file name stays; a folder's name could be anything, such as someone's name, so it goes.
+    /// Without quotes there's no telling where a folder name with spaces ends, so then the rest of the line goes too.</summary>
+    static string LastPart(string last, bool quoted)
+    {
+        if (last.Trim() == "" || char.IsWhiteSpace(last[0])) return last;
+        string after = "";
+        if (quoted && Regex.Match(last, @"'(?![\p{L}\p{N}])") is { Success: true } end) { after = last[end.Index..]; last = last[..end.Index]; }
+        if (last == "") return after;
+        var file = FileName().Match(last);
+        if (!file.Success) return "[folder]" + after;
+        // With a space in it, it could just as well be a folder and the words after it.
+        bool sure = file.Groups["name"].Value.All(c => !char.IsWhiteSpace(c));
+        return (sure ? file.Value : "[name]" + file.Groups["ext"].Value) + last[file.Length..] + after;
     }
 
     static (How, string) Key(Match m) => (m.Groups["q"].Success ? How.Quoted : m.Groups["d"].Success ? How.AfterDash : How.Word, m.Value.ToUpperInvariant());

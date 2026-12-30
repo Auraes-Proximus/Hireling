@@ -117,7 +117,7 @@ Optional, and both halves are off until you turn them on in Settings. Nothing ha
 RosterSearch decides which characters match the search box on the Party tab. Badges draws the coloured server names and account dots; the colours themselves are in Palette.cs (Groups).
 
 ### Diagnostics.cs and MainForm.Diagnostics.cs: Copy diagnostics
-Builds the report on the Help tab. The **Redactor** takes out login names, character names, folders, passwords and ids. It learns names whenever settings are saved or something is logged, so a name you've since changed is still caught. If you add a log message with a private name in it that isn't in the settings, teach the Redactor about it.
+Builds the report on the Help tab. The **Redactor** takes out login names, character names, folders, passwords and ids. Of a path, only a file name it recognises is kept. It learns names whenever settings are saved or something is logged, so a name you've since changed is still caught. If you add a log message with a private name in it that isn't in the settings, teach the Redactor about it.
 
 ### MainForm.Setups.cs: window setups and settings files
 The Window setup menu under the Party list, and the export, import and restore buttons in Settings.

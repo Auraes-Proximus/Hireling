@@ -328,7 +328,7 @@ static class Theme
             long sum = share.Sum(); int left = w;
             for (int i = 0; i < n; i++)
             {
-                int cw = i == n - 1 ? Math.Max(60, left) : (int)(w * (long)share[i] / sum);
+                int cw = i == n - 1 ? left : (int)(w * (long)share[i] / sum);
                 left -= cw;
                 if (lv.Columns[i].Width != cw) lv.Columns[i].Width = cw;
             }
@@ -350,7 +350,9 @@ static class Theme
             };
         }
         typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(lv, true);
-        lv.SmallImageList = new ImageList { ImageSize = new Size(1, 34) }; // taller rows
+        var rows = new ImageList { ImageSize = new Size(1, 34) }; // taller rows
+        lv.SmallImageList = rows;
+        lv.Disposed += (_, _) => rows.Dispose();
     }
 
     public static void DrawCheck(Graphics g, Rectangle box, bool on)

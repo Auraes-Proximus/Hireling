@@ -56,12 +56,12 @@ sealed class GhostForm : Form
 
     public void SetLayout(DdoLayout layout, Size screen)
     {
-        _layout = layout; _screen = screen; _sel = _hover = null; _multi.Clear(); _undo.Clear(); Dirty = false;
+        _layout = layout; _shown = null; _screen = screen; _sel = _hover = null; _multi.Clear(); _undo.Clear(); Dirty = false;
         _bar.UpdateInfo();
         Invalidate();
     }
 
-    public void SetShowAll(bool on) { _showAll = on; if (!on) { _multi.RemoveWhere(x => !IsShownEl(new LayoutElement(x))); if (_sel != null && !_multi.Contains(_sel.El)) _sel = Selected().FirstOrDefault(); } Invalidate(); }
+    public void SetShowAll(bool on) { _showAll = on; _shown = null; if (!on) { _multi.RemoveWhere(x => !IsShownEl(new LayoutElement(x))); if (_sel != null && !_multi.Contains(_sel.El)) _sel = Selected().FirstOrDefault(); } Invalidate(); }
 
     public void SetBackgroundImage(Image? img) { _shot?.Dispose(); _shot = img; Invalidate(); }
     public Image? Screenshot => _shot;
@@ -110,7 +110,10 @@ sealed class GhostForm : Form
     RectangleF Disp(RectangleF px) => new(px.X * Sx, px.Y * Sy, px.Width * Sx, px.Height * Sy);
 
     bool IsShownEl(LayoutElement e) => e.W > 0 && e.H > 0 && (e.IsHotbar || _showAll || DdoLayout.IsHud(e.Id));
-    List<LayoutElement> Shown_() => _layout.Elements.Where(IsShownEl).ToList();
+    // Asked for on every mouse move and repaint, so it's kept until the layout, "show every window" or an undo changes it.
+    // Moving and resizing don't: each item reads its position straight from the layout.
+    List<LayoutElement>? _shown;
+    List<LayoutElement> Shown_() => _shown ??= _layout.Elements.Where(IsShownEl).ToList();
 
     LayoutElement? HitTest(Point p) =>
         Shown_().Where(e => Disp(Px(e)).Contains(p)).OrderBy(e => e.IsHotbar ? 0 : 1).ThenBy(e => e.W * e.H).FirstOrDefault();
@@ -139,6 +142,7 @@ sealed class GhostForm : Form
             var e = new LayoutElement(el);
             e.X = x; e.Y = y; e.W = w; e.H = h;
         }
+        _shown = null;
         Dirty = true; Changed?.Invoke(); _bar.UpdateInfo(); Invalidate();
     }
 
@@ -428,6 +432,15 @@ sealed class GhostForm : Form
 
     // ---------- Painting ----------
 
+    Font? _font, _barFont;
+    float _fontPt;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _font?.Dispose(); _barFont?.Dispose(); _font = _barFont = null; }
+        base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -450,10 +463,15 @@ sealed class GhostForm : Form
         }
         var list = Shown_();
         float fontPt = Math.Clamp(9f * Math.Min(Sx, Sy) / 0.75f, 7f, 10f);
-        using var font = new Font(Theme.Body.FontFamily, fontPt);
-        using var barFont = new Font(Theme.BodyBold.FontFamily, fontPt, FontStyle.Bold);
-        foreach (var el in list.Where(x => !x.IsHotbar)) DrawWindow(g, el, font);
-        foreach (var el in list.Where(x => x.IsHotbar)) DrawBar(g, el, barFont);
+        if (_font == null || _barFont == null || _fontPt != fontPt)
+        {
+            _font?.Dispose(); _barFont?.Dispose();
+            _font = new Font(Theme.Body.FontFamily, fontPt);
+            _barFont = new Font(Theme.BodyBold.FontFamily, fontPt, FontStyle.Bold);
+            _fontPt = fontPt;
+        }
+        foreach (var el in list.Where(x => !x.IsHotbar)) DrawWindow(g, el, _font);
+        foreach (var el in list.Where(x => x.IsHotbar)) DrawBar(g, el, _barFont);
 
         // Snap guides.
         using (var guide = new Pen(Color.FromArgb(220, 95, 180, 255), 1f))
@@ -558,7 +576,7 @@ sealed class GhostToolbar : Form
     readonly RoundButton _fit;
     readonly DarkComboBox _grid = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
     static readonly int[] Grids = { 0, 8, 16, 32, 64 };
-    static readonly ToolTip Tips = new() { InitialDelay = 300 };
+    readonly ToolTip _tips = new() { InitialDelay = 300 };
     List<(string Label, Rectangle Area, bool Game)> _targets = new();
     Point _dragAt; bool _dragging;
     static readonly double[] Opacities = { 0.3, 0.45, 0.6, 0.75, 0.9, 1.0 };
@@ -604,7 +622,7 @@ sealed class GhostToolbar : Form
         {
             var b = Ui.Btn(text, (_, _) => a(), quiet: true);
             b.Padding = new Padding(8, 2, 8, 2); b.MinimumSize = new Size(0, 30); b.Margin = new Padding(2, 3, 2, 3);
-            Tips.SetToolTip(b, tip);
+            _tips.SetToolTip(b, tip);
             return b;
         }
         row4.Controls.Add(Small("Left", "Line up the left edges", () => _ghost.AlignSelected(GhostForm.Align.Left)));
@@ -648,6 +666,12 @@ sealed class GhostToolbar : Form
         _clickThrough.CheckedChanged += (_, _) => _ghost.SetClickThrough(_clickThrough.Checked);
         _ghost.Changed += UpdateInfo;
         KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.Z) { _ghost.Undo(); e.Handled = true; } };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _tips.Dispose();
+        base.Dispose(disposing);
     }
 
     public void SetShowAllBox(bool on) => _showAll.Checked = on;
@@ -721,7 +745,7 @@ sealed class GhostToolbar : Form
             _opacity.SelectedIndex = 3;   // 75%
             return;
         }
-        var docs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Dungeons and Dragons Online");
+        var docs = DdoLayout.DocumentsPath;
         using var d = new OpenFileDialog
         {
             Title = "Pick a DDO screenshot", Filter = "Pictures (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp|All files|*.*",

@@ -34,6 +34,10 @@ public sealed class GamePatcher(AppConfig cfg, GameLauncher launcher, Action<str
         var product = svc.Remote.TryGetValue("Patching.ProductCode", out var pc) && pc != "" ? pc : svc.Local.GameName;
         var highRes = cfg.PatchHighRes;
         var lang = string.IsNullOrWhiteSpace(cfg.Language) ? "English" : cfg.Language;
+        // These three come from DDO's servers and Settings and end up in the patcher's own command line.
+        foreach (var (what, value) in new[] { ("patch server", server), ("language", lang), ("product code", product) })
+            if (value.StartsWith('-') || value.Any(c => c == '"' || char.IsWhiteSpace(c) || char.IsControl(c)))
+                throw new LauncherException($"Not updating: the {what} '{value}' doesn't look right.");
         var helper = ExtractHelper();
         var elevated = !CanWrite(gameDir);
         if (elevated) log("The game folder needs administrator rights to change. Windows will ask for permission.");
@@ -78,12 +82,13 @@ public sealed class GamePatcher(AppConfig cfg, GameLauncher launcher, Action<str
     static async Task<int> RunElevatedAsync(string helper, string dll, string args, string gameDir, ProgressMonitor monitor, CancellationToken ct)
     {
         var logFile = Path.Combine(Path.GetTempPath(), $"hireling-patch-{Guid.NewGuid():N}.log");
-        // cmd does the redirection so everything the patcher prints lands in the log file we tail.
-        var inner = $"cd /d \"{gameDir}\" && \"{helper}\" \"{dll}\" \"{args}\" > \"{logFile}\" 2>&1";
-        var psi = new ProcessStartInfo("cmd.exe", $"/c \"{inner}\"")
+        // The helper writes what the patcher prints to the log file we tail. No cmd.exe in between, so nothing
+        // in a folder name or server reply can be read as a command.
+        var psi = new ProcessStartInfo(helper)
         {
             UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = gameDir,
         };
+        foreach (var a in new[] { "--log", logFile, dll, args }) psi.ArgumentList.Add(a);
         Process p;
         try { p = Process.Start(psi) ?? throw new LauncherException("Couldn't start the patcher."); }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -144,9 +149,11 @@ public sealed class GamePatcher(AppConfig cfg, GameLauncher launcher, Action<str
         var path = Path.Combine(dir, "ptchrun.exe");
         using var res = typeof(GamePatcher).Assembly.GetManifestResourceStream("ptchrun.exe")
                         ?? throw new LauncherException("Patcher helper missing from the launcher build.");
-        if (File.Exists(path) && new FileInfo(path).Length == res.Length) return path;
-        using var fs = File.Create(path);
-        res.CopyTo(fs);
+        var mine = new byte[res.Length];
+        res.ReadExactly(mine);
+        // Compare the contents, not just the size: this file may be run as administrator.
+        if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(mine)) return path;
+        File.WriteAllBytes(path, mine);
         return path;
     }
 

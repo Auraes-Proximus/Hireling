@@ -40,11 +40,11 @@ public sealed class AppConfig
     public List<LaunchGroup> Groups { get; set; } = new();
     public List<RunningClient> Running { get; set; } = new();
 
-    /// <summary>Live clients only (drops ones that have closed).</summary>
+    /// <summary>Live clients only (drops ones that have closed). A copy, so it's safe to loop over.</summary>
     public List<RunningClient> LiveClients()
     {
         Running.RemoveAll(r => !r.IsAlive());
-        return Running;
+        return Running.ToList();
     }
 
     public Account? FindAccount(string id) => Accounts.FirstOrDefault(a => a.Id == id);
@@ -219,12 +219,23 @@ public static class ConfigStore
         return cfg;
     }
 
+    static readonly object SaveLock = new();
+
     public static void Save(AppConfig cfg)
+    {
+        lock (SaveLock) SaveCore(cfg);
+    }
+
+    static void SaveCore(AppConfig cfg)
     {
         var path = ConfigPath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
-        File.Move(tmp, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { try { File.Delete(tmp); } catch { } throw; }
     }
 }

@@ -27,6 +27,12 @@ sealed class BonusPill : Control
         _leaveTimer.Tick += (_, _) => CheckMouseAway();
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _leaveTimer.Dispose(); _tip.Dispose(); _drop?.Dispose(); }
+        base.Dispose(disposing);
+    }
+
     bool DropOpen => _drop is { IsDisposed: false, Visible: true };
 
     /// <summary>Hides the details once the mouse has been away from both the pill and the pop-up for half a second.</summary>
@@ -117,7 +123,7 @@ sealed class BonusPill : Control
             flow.Controls.Add(new Label { Text = when, AutoSize = true, Font = Theme.BodyBold, ForeColor = running ? Theme.Good : Theme.Muted, Margin = new Padding(0, 0, 0, 2) });
             if (b.Summary != "")
                 flow.Controls.Add(new Label { Text = b.Summary, AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = Theme.Text, Font = Theme.Body, Margin = new Padding(0, 0, 0, 2) });
-            if (Uri.TryCreate(b.Link, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            if (Uri.TryCreate(b.Link, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && Gls.IsDdoHost(uri.Host))
             {
                 var link = new LinkLabel { Text = "Read the post on ddo.com", AutoSize = true, LinkColor = Theme.Gold, ActiveLinkColor = Theme.Text, VisitedLinkColor = Theme.Gold, Font = Theme.Small, Margin = new Padding(0, 0, 0, 8) };
                 link.LinkClicked += (_, _) => { try { Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true }); } catch { } };

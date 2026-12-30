@@ -153,8 +153,7 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
         var own = string.IsNullOrWhiteSpace(ch.PrefsFile) ? null : Environment.ExpandEnvironmentVariables(ch.PrefsFile.Trim());
         if (ch.DisplayMode == DisplayMode.GameSetting) return own;
 
-        var docFolder = svc.Local.Settings.TryGetValue("Product.DocumentFolder", out var df) && df != "" ? df : "Dungeons and Dragons Online";
-        var settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), docFolder);
+        var settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), svc.Local.DocumentFolder);
         var main = Path.Combine(settingsDir, "UserPreferences.ini");
         string target;
         if (own != null)
@@ -165,7 +164,7 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
         else
         {
             // Fresh copy of the main settings each launch, with only the window mode changed.
-            var safe = string.Concat((ch.Name == "" ? ch.Id : ch.Name).Split(Path.GetInvalidFileNameChars()));
+            var safe = PrefsName(ch);
             target = Path.Combine(settingsDir, $"UserPreferences-{safe}.ini");
             Directory.CreateDirectory(settingsDir);
             if (File.Exists(main)) File.Copy(main, target, overwrite: true);
@@ -183,6 +182,17 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
             values["WindowedResolution"] = ((long.Parse(m.Groups[1].Value) << 16) | long.Parse(m.Groups[2].Value)).ToString();
         IniFile.SetValues(target, "Display", values);
         return target;
+    }
+
+    static string SafePrefsName(CharacterEntry c) => string.Concat((c.Name == "" ? c.Id : c.Name).Split(Path.GetInvalidFileNameChars()));
+
+    /// <summary>The character's name, plus a bit of its ID if one higher in the list has the same name (say, on another server),
+    /// so two games never share a settings file.</summary>
+    string PrefsName(CharacterEntry ch)
+    {
+        var safe = SafePrefsName(ch);
+        var first = cfg.Characters.FirstOrDefault(c => SafePrefsName(c).Equals(safe, StringComparison.OrdinalIgnoreCase));
+        return first == null || first.Id == ch.Id ? safe : $"{safe}-{ch.Id[..Math.Min(8, ch.Id.Length)]}";
     }
 
     static WorldInfo? FindWorld(List<WorldInfo> worlds, string name)

@@ -28,7 +28,7 @@ static class Placement
     public static Rectangle? Target(PlacementKind kind, int monitor, Rectangle custom)
     {
         if (kind == PlacementKind.None) return null;
-        if (kind == PlacementKind.Custom) return custom.Width >= 200 && custom.Height >= 150 ? custom : null;
+        if (kind == PlacementKind.Custom) return custom.Width >= 200 && custom.Height >= 150 ? OnScreen(custom, Monitors()) : null;
         var mons = Monitors();
         if (mons.Length == 0) return null;
         var wa = mons[Math.Clamp(monitor, 0, mons.Length - 1)].WorkingArea;
@@ -44,6 +44,20 @@ static class Placement
             PlacementKind.BottomRight => new Rectangle(wa.X + hw, wa.Y + hh, wa.Width - hw, wa.Height - hh),
             _ => null,
         };
+    }
+
+    /// <summary>A remembered spot whose monitor is gone moves onto the main one, shrunk if it has to be. Anything you could still grab stays put.</summary>
+    static Rectangle OnScreen(Rectangle r, Screen[] mons)
+    {
+        foreach (var m in mons)
+        {
+            var seen = Rectangle.Intersect(r, m.WorkingArea);
+            if (seen.Width >= 100 && seen.Height >= 50) return r;
+        }
+        if ((mons.FirstOrDefault(m => m.Primary) ?? mons.FirstOrDefault()) is not { } main) return r;
+        var wa = main.WorkingArea;
+        int w = Math.Min(r.Width, wa.Width), h = Math.Min(r.Height, wa.Height);
+        return new Rectangle(Math.Clamp(r.X, wa.X, wa.Right - w), Math.Clamp(r.Y, wa.Y, wa.Bottom - h), w, h);
     }
 
     public static string Describe(CharacterEntry ch)

@@ -35,7 +35,7 @@ Describes everything Hireling remembers: accounts, characters, parties, settings
 ### Gls.cs: talking to DDO's servers
 "GLS" is the name of DDO's login system. This file holds the exact messages the official launcher sends: get the server list, log in, check a server's status, take a number in the login queue.
 
-Safety rule in this file: your password is only ever sent to an address ending in `.ddo.com`, over an encrypted (HTTPS) connection. Anything else is refused.
+Safety rule in this file: your password and login ticket are only ever sent to an address ending in `.ddo.com`, over an encrypted (HTTPS) connection. Anything else is refused.
 
 ### Launcher.cs: starting a character
 Runs the five steps from "The big picture". It also:
@@ -52,7 +52,7 @@ Works out where "left half of monitor 2" actually is in pixels, and draws the sm
 Watches which window is in front. While a DDO window is in front, it asks Windows to tell Hireling whenever Ctrl+Tab (or the key you chose) is pressed; as soon as another program is in front it lets the key go again, so your browser's Ctrl+Tab still works. When that happens it brings the next game window to the front, in Party list order.
 
 ### Patcher.cs and ptchrun.c: updating the game
-DDO comes with its own patching code, `patchclient.dll`. That file is old 32-bit code, and Hireling is 64-bit, so the two can't talk directly. `ptchrun.c` is a tiny 32-bit go-between: Hireling runs it, it runs DDO's own patcher, and Hireling shows the progress. This is the same patch process the official launcher uses.
+DDO comes with its own patching code, `patchclient.dll`. That file is old 32-bit code, and Hireling is 64-bit, so the two can't talk directly. `ptchrun.c` is a tiny 32-bit go-between: Hireling runs it, it runs DDO's own patcher, and Hireling shows the progress. This is the same patch process the official launcher uses. If the game folder needs administrator rights, Windows asks for permission and the helper writes its progress to a temporary file that Hireling reads. `build-ptchrun.sh` rebuilds the helper.
 
 ### LayoutBuilder.cs: reading and building UI layouts
 DDO saves UI layouts as small XML text files in `Documents\Dungeons and Dragons Online\ui\layouts`. Every window is stored as a position and size measured as a fraction of the screen (0.5 = halfway across).
@@ -81,7 +81,7 @@ The "Add account" and "Edit character" windows.
 Colours, fonts, rounded buttons, the lantern logo (drawn in code, not an image), the tick boxes and the server lights.
 
 ### Updater.cs: update from the launcher
-Checks the latest release on GitHub for a newer Hireling.exe, downloads it, renames the running copy to Hireling.exe.old, puts the new one in its place and restarts. **To turn it on, put your GitHub "owner/name" in `DefaultRepo` at the top of Updater.cs** (or in Settings > Tray and updates). Each release needs a tag like `v0.14.0` and the file `Hireling.exe` attached.
+Checks the latest release on GitHub for a newer Hireling.exe and downloads it. Before installing, it works out the file's SHA-256 fingerprint and compares it with the one GitHub lists; if they differ, or the address isn't on github.com, nothing is installed. Then it renames the running copy to Hireling.exe.old, puts the new one in its place and restarts. Each release needs a tag like `v0.15.1` and the file `Hireling.exe` attached; GitHub makes the fingerprint by itself.
 
 ### MainForm.Extras.cs: timers, tray icon, updates
 The Timers tab (countdowns you start yourself), the system tray icon and its menu, and the "new version" check.

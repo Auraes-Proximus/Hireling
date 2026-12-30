@@ -11,6 +11,10 @@ public sealed class LauncherException(string message) : Exception(message);
 /// <summary>Values from the game folder's ddo.launcherconfig (or TurbineLauncher.exe.config).</summary>
 public sealed record LocalLauncherConfig(string DataCenterServiceUrl, string GameName, Dictionary<string, string> Settings)
 {
+    /// <summary>Name of this install's folder inside Documents (settings, UI layouts).</summary>
+    public string DocumentFolder => Settings.TryGetValue("Product.DocumentFolder", out var df) && df != "" ? df : DefaultDocumentFolder;
+    public const string DefaultDocumentFolder = "Dungeons and Dragons Online";
+
     public static LocalLauncherConfig Read(string gameDir)
     {
         if (string.IsNullOrWhiteSpace(gameDir) || !Directory.Exists(gameDir))
@@ -72,16 +76,24 @@ public static class Gls
             AutomaticDecompression = DecompressionMethods.All,
         };
         var c = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(90) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Hireling/0.8");
+        c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Hireling", Updater.Current.ToString()));
         return c;
     }
+
+    /// <summary>ddo.com itself or anything under it ("evilddo.com" doesn't count).</summary>
+    public static bool IsDdoHost(string host) =>
+        host.Equals("ddo.com", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".ddo.com", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for an https:// address on ddo.com.</summary>
+    public static bool IsDdoHttps(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && IsDdoHost(u.Host);
 
     /// <summary>Official servers all support HTTPS but hand out http:// URLs; always use HTTPS so passwords never go in clear text.</summary>
     public static string Secure(string url)
     {
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return url;
         var host = uri.Host.ToLowerInvariant();
-        bool official = host.EndsWith("ddo.com") || host == DdoPreviewIp;
+        bool official = IsDdoHost(host) || host == DdoPreviewIp;
         if (!official) return url;
         var b = new UriBuilder(uri) { Scheme = "https", Port = -1 };
         if (host == DdoPreviewIp) b.Host = DdoPreviewHost;
@@ -154,8 +166,7 @@ public static class Gls
     public static async Task<LoginResult> LoginAccountAsync(string authServer, string username, string password, CancellationToken ct)
     {
         // Only ever send a password to Standing Stone Games over HTTPS.
-        if (!Uri.TryCreate(Secure(authServer), UriKind.Absolute, out var au) || au.Scheme != "https" ||
-            !(au.Host.Equals("ddo.com", StringComparison.OrdinalIgnoreCase) || au.Host.EndsWith(".ddo.com", StringComparison.OrdinalIgnoreCase)))
+        if (!IsDdoHttps(Secure(authServer)))
             throw new LauncherException($"Refusing to send your password to unexpected login server '{authServer}'.");
         XDocument doc;
         try
@@ -250,6 +261,9 @@ public static class Gls
     public static async Task<(long Number, long NowServing)> TakeANumberAsync(
         string loginQueueUrl, string paramsTemplate, string subscriptionName, string ticket, string worldQueueUrl, CancellationToken ct)
     {
+        // The ticket is as good as a password until it expires, so it gets the same rule.
+        if (!IsDdoHttps(Secure(loginQueueUrl)))
+            throw new LauncherException($"Refusing to send your login ticket to unexpected queue server '{loginQueueUrl}'.");
         if (string.IsNullOrWhiteSpace(paramsTemplate))
             paramsTemplate = "command=TakeANumber&subscription={0}&ticket={1}&ticket_type=GLS&queue_url={2}";
         var form = new List<KeyValuePair<string, string>>();

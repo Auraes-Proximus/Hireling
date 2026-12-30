@@ -30,6 +30,10 @@ sealed partial class MainForm : Form
     readonly ServerLight _light = new();
     readonly ServerLight _lamLight = new() { Prefix = "Lamannia" };
     readonly BonusPill _bonus = new() { Dock = DockStyle.Right };
+    readonly RoundButton _updateHireling = new() { Text = "Update Hireling", Glyph = Icons.Download, Quiet = true, AutoSize = true, Margin = Padding.Empty, AccessibleName = "Update Hireling" };
+    readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60_000 };
+    readonly ToolTip _tips = new() { InitialDelay = 300 };
+    ContextMenuStrip? _serverMenu;
     readonly System.Windows.Forms.Timer _bonusFetchTimer = new() { Interval = 30 * 60_000 };
     readonly System.Windows.Forms.Timer _bonusTickTimer = new() { Interval = 60_000 };
     readonly HashSet<string> _bonusSeen = new();
@@ -120,7 +124,9 @@ sealed partial class MainForm : Form
         Controls.Add(BuildNav());
         var banner = new Banner();
         banner.Controls.Add(_bonus);   // top-right of the header, clear of the tabs
+        BuildUpdateButton(banner);
         Controls.Add(banner);
+        DdoLayout.UseGameFolder(cfg.GameDirectory);
 
         Theme.Apply(this);
         _log.BackColor = Color.FromArgb(24, 25, 30); _log.ForeColor = Theme.Muted; _log.Font = Theme.Mono; _log.BorderStyle = BorderStyle.None;
@@ -147,7 +153,12 @@ sealed partial class MainForm : Form
             }
             _cts?.Cancel();
         };
-        FormClosed += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+        FormClosed += (_, _) =>
+        {
+            foreach (var t in new[] { _statusTimer, _serverTimer, _bonusFetchTimer, _bonusTickTimer, _timerTick, _updateTimer }) t.Dispose();
+            _serverMenu?.Dispose(); _tips.Dispose();
+            _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose();
+        };
         BuildTray();
         Resize += (_, _) =>
         {
@@ -200,13 +211,12 @@ sealed partial class MainForm : Form
         Add("Help", Icons.Help, _pageHelp);
         bar.HandleCreated += (_, _) => ShowPage(_pageParty);
         // On a narrow window, tabs shrink to just their icons (the name shows as a tip) so none get hidden.
-        var tips = new ToolTip();
-        foreach (var (b, _) in _nav) { b.Tag = b.Text; tips.SetToolTip(b, b.Text); }
+        foreach (var (b, _) in _nav) { b.Tag = b.Text; _tips.SetToolTip(b, b.Text); }
         void Fit()
         {
             int lights = holder.Controls.Cast<Control>().Where(c => c != bar && c.Visible).Sum(c => c.Width);
             int room = holder.ClientSize.Width - lights - bar.Padding.Horizontal;
-            int full = _nav.Sum(n => { var t = n.Button.Text; n.Button.Text = (string)n.Button.Tag!; var w = n.Button.GetPreferredSize(Size.Empty).Width + n.Button.Margin.Horizontal; n.Button.Text = t; return w; });
+            int full = _nav.Sum(n => n.Button.SizeFor((string)n.Button.Tag!, new Size(96, 38)).Width + n.Button.Margin.Horizontal);
             bool compact = full > room;
             foreach (var (b, _) in _nav)
             {
@@ -412,7 +422,7 @@ sealed partial class MainForm : Form
         Check(_closeTrayBox);
         Note("Minimizing hides Hireling by the clock instead of the taskbar. Double-click the lantern there to open it; right-click it to launch a party, see the server, or close games. If you tick the second box, the X does the same and you quit from the lantern's menu (Exit Hireling).");
         Check(_updatesBox);
-        Row("Get updates from", Card.Field(_updateRepo), Ui.Btn("Check now", async (_, _) => await CheckForUpdateAsync(manual: true), glyph: Icons.Refresh, quiet: true));
+        Row("Get updates from", Card.Field(_updateRepo), Ui.Btn("Check now", async (_, _) => await CheckForUpdateAsync(UpdateCheck.Asked), glyph: Icons.Refresh, quiet: true));
         Note("The GitHub page Hireling's new versions are published on, as owner/name. Leave blank to use the one built in" + (Updater.DefaultRepo == "" ? " (none yet)." : $" ({Updater.DefaultRepo})."));
         stack.Controls.Add(Ui.Section("Tray and updates", Icons.Download, g));
 
@@ -502,7 +512,7 @@ sealed partial class MainForm : Form
         Section("Server lights", Icons.Info, "Green = up, amber = queue or busy, red = down, grey = closed. Click the light to choose which server it shows.");
         Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done. Hireling never reads the game for these.");
         Section("Tags and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server or tags match. Ticked characters stay ticked while hidden.");
-        Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. Settings > Tray and updates can check for a new Hireling and install it for you.");
+        Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. To get the newest Hireling, press Update Hireling at the top right; it lights up when there's a new one. It downloads, installs and restarts by itself, and your accounts and settings are kept.");
         Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a gold pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
         Section("If a game crashes", Icons.Shield, "Hireling offers to log that character back in. Change this under Settings > When a game closes.");
         Section("Your passwords", Icons.Lock, "Stored encrypted with your Windows login (DPAPI) and only ever sent to DDO's own login servers over HTTPS. Copying Hireling's settings file to another PC or user won't reveal them.");
@@ -594,14 +604,16 @@ sealed partial class MainForm : Form
         if (string.IsNullOrWhiteSpace(_cfg.GameDirectory))
         {
             var found = GameFinder.Find();
-            if (found != null) { _cfg.GameDirectory = found; _gameDir.Text = found; Save(); Log($"Found DDO in {found}"); }
+            if (found != null) { _cfg.GameDirectory = found; _gameDir.Text = found; DdoLayout.UseGameFolder(found); Save(); Log($"Found DDO in {found}"); }
             else Log("Set your DDO game folder in Settings first.");
         }
         if (_cfg.Accounts.Count == 0) Log("Getting started: add your accounts on the Accounts tab, then add characters on the Party tab.");
 
         var serversTask = LoadServersAsync(refresh: false);
-        if (_cfg.CheckForUpdates && Updater.Repo(_cfg) != "") _ = CheckForUpdateAsync(manual: false);
-        _ = serversTask.ContinueWith(_ => BeginInvoke(async () => await RefreshBonusesAsync()), TaskScheduler.Default);
+        // Started from a shortcut to launch or patch: just light the button up, don't put a question in the way.
+        if (_cfg.CheckForUpdates) _ = CheckForUpdateAsync(_startup.HasWork || _startup.Update ? UpdateCheck.Quiet : UpdateCheck.Offer);
+        async Task BonusesAfterServers() { await serversTask; await RefreshBonusesAsync(); }
+        _ = BonusesAfterServers();   // not awaited here: a launch from a shortcut shouldn't wait for the news feed
 
         if (_startup.Update)
         {
@@ -676,7 +688,8 @@ sealed partial class MainForm : Form
     /// <summary>Click on the light: choose which server it shows, or check now.</summary>
     void ShowServerMenu(Point at)
     {
-        var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors()), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Theme.Body, ShowCheckMargin = true };
+        _serverMenu?.Dispose();   // the last one; never while it's still closing
+        var menu = _serverMenu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors()), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Theme.Body, ShowCheckMargin = true };
         menu.Items.Add(new ToolStripLabel("Show this server:") { ForeColor = Theme.Muted });
         var shown = string.IsNullOrWhiteSpace(_cfg.StatusServer) ? _cfg.DefaultServer : _cfg.StatusServer;
         foreach (var s in _servers)
@@ -862,7 +875,7 @@ sealed partial class MainForm : Form
 
     void SetStatus(string text)
     {
-        if (InvokeRequired) { BeginInvoke(() => SetStatus(text)); return; }
+        if (InvokeRequired) { OnUi(() => SetStatus(text)); return; }
         _status.Message = text;
     }
 
@@ -950,11 +963,11 @@ sealed partial class MainForm : Form
             {
                 int code;
                 try { code = proc.ExitCode; } catch { code = int.MinValue; }
-                if (IsDisposed) return;
-                BeginInvoke(() => OnGameClosed(ch, code, DateTime.UtcNow - started));
+                proc.Dispose();
+                OnUi(() => OnGameClosed(ch, code, DateTime.UtcNow - started));
             };
         }
-        catch { /* can't watch this one; no relaunch offer */ }
+        catch { proc.Dispose(); /* can't watch this one; no relaunch offer */ }
     }
 
     void OnGameClosed(CharacterEntry ch, int code, TimeSpan ran)
@@ -995,7 +1008,9 @@ sealed partial class MainForm : Form
 
     void RefreshCharacters()
     {
-        _ticked.IntersectWith(_cfg.Characters.Select(c => c.Id));
+        // One tick per account, also when a saved party or an edited character put two on the same one. The first in the list wins, as at launch.
+        var one = TickedList().DistinctBy(c => c.AccountId).Select(c => c.Id).ToHashSet();
+        _ticked.IntersectWith(one);
         var selId = Highlighted()?.Id;
         var filter = _filter.Text.Trim();
         _refreshingList = true;
@@ -1045,7 +1060,7 @@ sealed partial class MainForm : Form
         _ticked.Remove(c.Id);
         _cfg.Timers.RemoveAll(t => t.CharacterId == c.Id);
         foreach (var g in _cfg.Groups) g.CharacterIds.Remove(c.Id);
-        Save(); RefreshCharacters();
+        Save(); RefreshCharacters(); RefreshTimers();
     }
 
     void MoveCharacter(int delta)
@@ -1123,8 +1138,9 @@ sealed partial class MainForm : Form
         _cfg.Accounts.Remove(a);
         var gone = _cfg.Characters.Where(c => c.AccountId == a.Id).Select(c => c.Id).ToHashSet();
         _cfg.Characters.RemoveAll(c => gone.Contains(c.Id));
+        _cfg.Timers.RemoveAll(t => gone.Contains(t.CharacterId));
         foreach (var g in _cfg.Groups) g.CharacterIds.RemoveAll(gone.Contains);
-        Save(); RefreshAccounts(); RefreshCharacters();
+        Save(); RefreshAccounts(); RefreshCharacters(); RefreshTimers();
     }
 
     // ---------- Settings ----------
@@ -1174,6 +1190,7 @@ sealed partial class MainForm : Form
         _cfg.JumpHotkeys = _jumpKeys.Checked;
         if (_onClose.SelectedIndex >= 0) _cfg.OnGameClose = CloseChoices[_onClose.SelectedIndex].Value;
         Save();
+        if (dirChanged) DdoLayout.UseGameFolder(_cfg.GameDirectory);
         if (dirChanged && _cfg.GameDirectory != "") _ = LoadServersAsync(refresh: true);
     }
 
@@ -1183,9 +1200,27 @@ sealed partial class MainForm : Form
         catch (Exception ex) { Log($"Couldn't save settings: {ex.Message}"); }
     }
 
+    /// <summary>Runs this on the window's thread, or not at all if the window is closing.</summary>
+    void OnUi(Action a)
+    {
+        if (IsDisposed || Disposing || !IsHandleCreated) return;
+        try { BeginInvoke(a); }
+        catch (InvalidOperationException) { }   // it closed in between (ObjectDisposedException is one of these too)
+    }
+
+    const int LogMax = 60_000, LogKeep = 40_000;
+
     void Log(string msg)
     {
-        if (InvokeRequired) { BeginInvoke(() => Log(msg)); return; }
+        if (InvokeRequired) { OnUi(() => Log(msg)); return; }
+        if (_log.IsDisposed) return;
+        if (_log.TextLength > LogMax)
+        {
+            // Left in the tray for days: drop the oldest lines.
+            var text = _log.Text;
+            int cut = text.IndexOf('\n', text.Length - LogKeep);
+            _log.Text = text[(cut + 1)..];
+        }
         _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {msg}{Environment.NewLine}");
     }
 }

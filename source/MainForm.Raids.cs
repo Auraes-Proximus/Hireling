@@ -38,10 +38,10 @@ sealed partial class MainForm
     {
         try { _raids = RaidLog.Load(RaidLog.FilePath, Log); }
         catch (Exception ex) { Log($"Couldn't read the raid history: {ex.Message}"); _raidsUnread = true; }
-        foreach (var (text, width) in new[] { ("When", 200), ("Raid", 200), ("Who", 300), ("In", 90) }) _unlocks.Columns.Add(text, width);
+        foreach (var (text, width) in new[] { ("When", 200), ("Raid", 230), ("Who", 300), ("In", 90) }) _unlocks.Columns.Add(text, width);
         _unlocks.EmptyText = "Nothing to show yet.\nAdd characters on the Party tab, then log a raid here.";
         _unlocks.EmptyGlyph = "\uE787";
-        foreach (var (text, width) in new[] { ("Logged", 170), ("Raid", 200), ("Party", 120), ("Unlocks", 170), ("Who", 240) }) _history.Columns.Add(text, width);
+        foreach (var (text, width) in new[] { ("Logged", 170), ("Raid", 230), ("Party", 120), ("Unlocks", 170), ("Who", 240) }) _history.Columns.Add(text, width);
         _history.EmptyText = "No raids logged yet.\nPress Log raid when you finish one.";
         _history.EmptyGlyph = "\uE81C";
         _history.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveRaids(); };
@@ -145,15 +145,15 @@ sealed partial class MainForm
     {
         if (_raidsUnread) { Log("The raid history file couldn't be read earlier, so this wasn't added to it. The timers are fine."); return; }
         try { RaidLog.Save(RaidLog.FilePath, _raids); }
-        catch (Exception ex) { Log($"Couldn't save the raid history: {ex.Message}"); }
+        catch (Exception ex) { Problem($"Couldn't save the raid history: {ex.Message}"); }
     }
 
     void RemoveRaids()
     {
         var sel = _history.SelectedItems.Cast<ListViewItem>().Select(i => (RaidEntry)i.Tag!).ToList();
         if (sel.Count == 0) { Log("Pick a raid in the history first."); return; }
-        if (MessageBox.Show(this, $"Remove {(sel.Count == 1 ? $"this {sel[0].RaidName} run" : $"{sel.Count} raids")} from the history?\n\nTimers that are running stay; remove those under Timers.",
-                "Raid history", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        if (Msg.Show(this, $"Remove {(sel.Count == 1 ? $"this {sel[0].RaidName} run" : $"{sel.Count} raids")} from the history?\n\nTimers that are running stay; remove those under Timers.",
+                "Raid history", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, ok: "Remove") != DialogResult.OK) return;
         _raids.RemoveAll(sel.Contains);
         SaveRaids(); RefreshHistory();
     }

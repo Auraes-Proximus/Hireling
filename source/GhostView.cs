@@ -591,7 +591,7 @@ sealed class GhostToolbar : Form
         KeyPreview = true;
 
         var title = new Label { Text = "Ghost view", AutoSize = true, Tag = "heading", Margin = new Padding(3, 8, 16, 2), Cursor = Cursors.SizeAll };
-        var hint = new Label { Text = "drag here to move", AutoSize = true, Tag = "muted", Font = Theme.Small, Margin = new Padding(0, 11, 12, 2), Cursor = Cursors.SizeAll };
+        var hint = new Label { Text = "drag here to move", AutoSize = true, Tag = "muted", Font = Theme.Note, Margin = new Padding(0, 11, 12, 2), Cursor = Cursors.SizeAll };
         foreach (var c in new Control[] { title, hint }) { c.MouseDown += StartDrag; c.MouseMove += DoDrag; c.MouseUp += (_, _) => _dragging = false; }
 
         var row1 = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
@@ -639,7 +639,7 @@ sealed class GhostToolbar : Form
 
         var help = new Label
         {
-            AutoSize = true, Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 2, 3, 0),
+            AutoSize = true, Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 2, 3, 0),
             Text = "Drag to move · corner square resizes · Ctrl+click or drag a box to pick several · Ctrl+A all · arrows nudge (Shift = 10) · Alt = no snapping · Ctrl+Z undo · Esc closes",
         };
 
@@ -765,7 +765,7 @@ sealed class GhostToolbar : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Couldn't open that picture: {ex.Message}", "Ghost view", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Msg.Show(this, $"Couldn't open that picture: {ex.Message}", "Ghost view", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             _background.SelectedIndex = 0;
         }
         finally { _ghost.TopMost = true; TopMost = true; }

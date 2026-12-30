@@ -3,13 +3,13 @@ using System.Drawing.Drawing2D;
 
 namespace DDOLauncher;
 
-/// <summary>Header pill for DDO bonus days: gold while a bonus is running, quiet when one is coming, hidden otherwise.
+/// <summary>Sidebar pill for DDO bonus days: gold while a bonus is running, quiet when one is coming, hidden otherwise.
 /// Click it for the details and links to the official posts.</summary>
 sealed class BonusPill : Control
 {
     List<BonusInfo> _all = new();
     List<BonusInfo> _active = new(), _soon = new();
-    string _label = "";
+    string _label = "", _short = "";
     bool _hover;
     readonly ToolTip _tip = new() { InitialDelay = 200, AutoPopDelay = 20000 };
     ToolStripDropDown? _drop;
@@ -22,8 +22,7 @@ sealed class BonusPill : Control
     public BonusPill()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Cursor = Cursors.Hand; Font = Theme.Body; Visible = false;
-        _tip.SetToolTip(this, "DDO bonus days. Click for details, click again to hide them.");
+        Cursor = Cursors.Hand; Font = Theme.Body; Visible = false; Dock = DockStyle.Top; Height = Font.Height + 17;
         _leaveTimer.Tick += (_, _) => CheckMouseAway();
     }
 
@@ -46,6 +45,12 @@ sealed class BonusPill : Control
         if (_outsideTicks >= 5) _drop.Close(ToolStripDropDownCloseReason.AppClicked);
     }
 
+    bool _compact;
+    public bool Compact { get => _compact; set { if (_compact != value) { _compact = value; Invalidate(); } } }
+    /// <summary>There's a bonus running or coming. (Visible can't say: it's also false while the window is hidden.)</summary>
+    public bool HasNews => _label != "";
+    public event Action? NewsChanged;
+
     public void SetBonuses(List<BonusInfo> all) { _all = all; Refresh_(); }
 
     /// <summary>Re-works out what's running now (called every minute so it switches on and off by itself).</summary>
@@ -61,11 +66,14 @@ sealed class BonusPill : Control
             _label = "Bonus days" + (kinds.Count > 0 ? ": " + string.Join(", ", kinds) : "") +
                      (first.End != null ? $"  ·  ends {BonusFeed.When(first.EffectiveEnd, now)}" : "") +
                      (_active.Count > 1 ? $"  ·  {_active.Count} bonuses" : "");
+            _short = kinds.Count > 0 ? "Bonus: " + string.Join(", ", kinds) : "Bonus days";
         }
-        else if (_soon.Count > 0) _label = $"Bonus starts {BonusFeed.When(_soon[0].Start, now)}";
-        else _label = "";
+        else if (_soon.Count > 0) { _label = $"Bonus starts {BonusFeed.When(_soon[0].Start, now)}"; _short = "Bonus soon"; }
+        else _label = _short = "";
         Visible = _label != "";
-        Width = _label == "" ? 0 : TextRenderer.MeasureText(_label, Font).Width + 34 + 18;
+        AccessibleName = _label;
+        _tip.SetToolTip(this, _label == "" ? "" : _label + "\nClick for details, click again to hide them.");
+        NewsChanged?.Invoke();
         Invalidate();
     }
 
@@ -91,22 +99,22 @@ sealed class BonusPill : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Parent?.BackColor is { A: 255 } pb ? pb : Theme.Back);
+        g.Clear(Theme.ParentFill(this));
         if (_label == "") return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool on = _active.Count > 0;
-        var textSize = TextRenderer.MeasureText(_label, Font);
-        int pillW = textSize.Width + 34, pillH = 28;
-        var pill = new RectangleF(Width - pillW - 14, (Height - pillH) / 2f, pillW, pillH);
-        using (var path = Theme.Round(pill, pillH / 2f))
+        var pill = new RectangleF(0.5f, 2.5f, Width - 1.5f, Height - 5.5f);
+        using (var path = Theme.Round(pill, 8))
         using (var b = new SolidBrush(on ? Color.FromArgb(_hover ? 70 : 48, Theme.Gold) : (_hover ? Theme.Field : Theme.Surface)))
         using (var p = new Pen(on ? Color.FromArgb(200, Theme.Gold) : Theme.Border))
         { g.FillPath(b, path); g.DrawPath(p, path); }
-        var star = new Rectangle((int)pill.X + 8, (int)pill.Y, 18, pillH);
+        var star = new Rectangle(_compact ? 0 : 10, 0, _compact ? Width : 18, Height);
         TextRenderer.DrawText(g, "\uE734", Icons.Font(9f), star, on ? Theme.Gold : Theme.Muted,   // FavoriteStar
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, _label, Font, new Rectangle((int)(pill.X + 27), (int)pill.Y, textSize.Width + 4, pillH), on ? Theme.Text : Theme.Muted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        int x = 12 + Font.Height + 9;
+        if (!_compact)
+            TextRenderer.DrawText(g, _short, Font, new Rectangle(x, 0, Width - x - 6, Height), on ? Theme.Text : Theme.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 
     /// <summary>Drop-down card listing each bonus, when it ends (in this PC's time) and a link to the post.</summary>
@@ -134,7 +142,7 @@ sealed class BonusPill : Control
         foreach (var b in _soon) Add(b, false);
         flow.Controls.Add(new Label
         {
-            AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0, 6, 0, 0),
+            AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = Theme.Muted, Font = Theme.Note, Margin = new Padding(0, 6, 0, 0),
             Text = "From DDO's official launcher news. When a post gives a date but no time, Hireling counts the bonus as running to the end of that day, US Eastern time.",
         });
         var host = new ToolStripControlHost(flow) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = true };
@@ -145,6 +153,6 @@ sealed class BonusPill : Control
         drop.Closed += (_, _) => { _closedAt = Environment.TickCount64; _leaveTimer.Stop(); Invalidate(); };
         _outsideTicks = 0;
         _leaveTimer.Start();
-        drop.Show(this, new Point(Math.Max(0, Width - 14 - flow.PreferredSize.Width), Height));
+        drop.Show(this, new Point(Width + 6, Height - flow.PreferredSize.Height));
     }
 }

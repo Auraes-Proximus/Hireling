@@ -33,7 +33,7 @@ sealed partial class MainForm
             SetStatus("");
             if (found.Count == 0)
             {
-                MessageBox.Show(this, "No new raids found." + (notes.Count > 0 ? "\n\n" + string.Join("\n", notes) : " Any that turned up already have a timer."), "Find raids", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, "No new raids found." + (notes.Count > 0 ? "\n\n" + string.Join("\n", notes) : " Any that turned up already have a timer."), "Find raids", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             using var d = new FoundRaidsDialog(found, notes);

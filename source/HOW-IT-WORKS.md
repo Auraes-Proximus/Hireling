@@ -81,10 +81,16 @@ Reads the old DDO-ML launcher's settings file and copies your accounts, characte
 Changes a few lines in DDO's `UserPreferences.ini` (for example, windowed or full-screen) without touching the rest of the file.
 
 ### MainForm.cs: the main window
-The largest file. It builds the tabs (Party, Accounts, UI Layouts, Settings, Help) and connects every button to the code above. It also runs the server lights and the crash watcher: when a game closes with an error, it offers to log that character back in.
+The largest file. It builds the pages (Party, Accounts, UI Layouts, Timers, Settings, Help) and connects every button to the code above. It also runs the server lights and the crash watcher: when a game closes with an error, it offers to log that character back in.
+
+### MainForm.Shell.cs and Shell.cs: the frame around it
+The sidebar, the Party tab's top and bottom rows, the "..." menu, and how everything makes room when the window gets narrow (the sidebar shrinks to icons, and less important columns step aside). It also folds and opens the Adventure log: problems open it by themselves. Shell.cs has the parts it's built from, including the details panel that lists every timer of the character you click.
 
 ### Dialogs.cs: pop-up windows
-The "Add account" and "Edit character" windows.
+The "Add account" and "Edit character" windows. In "Edit character", the Window and Advanced parts start folded.
+
+### Msg.cs: questions and notices
+Hireling's own message box, so questions like "Remove this character?" match the theme. Start-up and crash messages still use the Windows one, which works even when Hireling itself is in trouble.
 
 ### Theme.cs: the look
 Fonts, rounded buttons, the lantern logo (drawn in code, not an image), the tick boxes and the server lights. It also switches theme: `Theme.Use` swaps the colours and recolours every open window.
@@ -114,16 +120,16 @@ RosterSearch decides which characters match the search box on the Party tab. Bad
 Builds the report on the Help tab. The **Redactor** takes out login names, character names, folders, passwords and ids. It learns names whenever settings are saved or something is logged, so a name you've since changed is still caught. If you add a log message with a private name in it that isn't in the settings, teach the Redactor about it.
 
 ### MainForm.Setups.cs: window setups and settings files
-The window setup picker under the Party list, and the export, import and restore buttons in Settings.
+The Window setup menu under the Party list, and the export, import and restore buttons in Settings.
 
 ### BonusFeed.cs and BonusPill.cs: bonus days
-BonusFeed reads DDO's official launcher news feed (its address comes from DDO's own launcher settings, "URL.NewsFeed") and picks out bonus posts and their dates. A date with no time counts to the end of that day, US Eastern. BonusPill is the gold pill next to the server lights and its details pop-up.
+BonusFeed reads DDO's official launcher news feed (its address comes from DDO's own launcher settings, "URL.NewsFeed") and picks out bonus posts and their dates. A date with no time counts to the end of that day, US Eastern. BonusPill is the pill above the server lights in the sidebar and its details pop-up.
 
 ### GhostView.cs: the ghost view
 The see-through window from the UI Layouts tab. It shows your layout at in-game size, over a DDO window, a monitor or a screenshot, and lets you drag, resize and nudge each window and hotbar (with snapping and undo). It is just a normal window on top of the game: it never reads or changes the game, and saving writes an ordinary .layout file.
 
 ### DarkControls.cs: more of the look
-The dark dropdowns, the status bar at the bottom, the gold line under the tabs, section cards and titles, keycaps on the Help page, the fold-away Adventure log header, the "No characters yet" messages, and the icons (from the icon font built into Windows). It also asks Windows for dark scrollbars.
+The dark dropdowns, the status bar at the bottom (with the Adventure log switch), section cards and titles, keycaps on the Help page, the Adventure log header, the "No characters yet" messages, and the icons (from the icon font built into Windows). It also asks Windows for dark scrollbars.
 
 ### DDOLauncher.csproj: the build recipe
 Tells the build tool what to make: the program's name (Hireling), version, icon and which files go in.

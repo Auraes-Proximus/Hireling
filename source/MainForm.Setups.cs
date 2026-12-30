@@ -3,38 +3,13 @@ namespace DDOLauncher;
 /// <summary>Window setups, and settings backup, export and import.</summary>
 sealed partial class MainForm
 {
-    readonly ComboBox _setups = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 3, 3, 3) };
-    readonly List<Button> _runningButtons = new();
     ContextMenuStrip? _setupMenu;
-    bool _fillingSetups, _applyingSpots;
+    bool _applyingSpots;
 
     // ---------- Window setups ----------
 
-    void AddSetupPicker(FlowLayoutPanel bar)
-    {
-        // One group, so the row wraps before it instead of through it.
-        var group = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        group.Controls.Add(new Label { Text = "Window setup", AutoSize = true, Margin = new Padding(18, 9, 8, 0), Tag = "heading" });
-        group.Controls.Add(_setups);
-        var more = Ui.IconBtn("\uE712", "Save, rename or delete window setups", (_, _) => { });
-        more.Click += (_, _) => ShowSetupMenu(more);
-        group.Controls.Add(more);
-        var move = Ui.IconBtn(Icons.Screen, "Move the open games to this setup's spots now", async (_, _) => await ApplySpotsAsync());
-        _runningButtons.Add(move);
-        group.Controls.Add(move);
-        bar.Controls.Add(group);
-        _setups.SelectedIndexChanged += (_, _) => { if (!_fillingSetups && _setups.SelectedItem is string s) SwitchSetup(s); };
-        RefreshSetups();
-    }
-
-    void RefreshSetups()
-    {
-        _fillingSetups = true;
-        _setups.Items.Clear();
-        foreach (var p in _cfg.Profiles) _setups.Items.Add(p.Name);
-        _setups.SelectedItem = _cfg.ActiveProfile;
-        _fillingSetups = false;
-    }
+    /// <summary>Shows the current setup's name on its button.</summary>
+    void RefreshSetups() => FitParty();
 
     void SwitchSetup(string name)
     {
@@ -42,24 +17,36 @@ sealed partial class MainForm
         Profiles.Switch(_cfg, name);
         Save(); RefreshSetups(); RefreshCharacters();
         Log($"Window setup: {_cfg.ActiveProfile}. Games you launch from now on use it" +
-            (_cfg.LiveClients().Count > 0 ? "; press the screen button next to it to move the ones already open." : "."));
+            (_cfg.LiveClients().Count > 0 ? "; pick Move open games in the Window setup menu to move the ones already open." : "."));
     }
 
     void ShowSetupMenu(Control at)
     {
         _setupMenu?.Dispose();
-        var menu = _setupMenu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors()), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Theme.Body };
+        var menu = _setupMenu = NewMenu();
+        menu.ShowCheckMargin = true; menu.ShowImageMargin = false;
+        foreach (var p in _cfg.Profiles)
+        {
+            var name = p.Name;
+            var i = MenuLine(name, () => SwitchSetup(name));
+            i.Checked = name == _cfg.ActiveProfile;
+            menu.Items.Add(i);
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(MenuLine("Move open games to their spots", async () => await ApplySpotsAsync(), _cfg.LiveClients().Count > 0));
+        menu.Items.Add(MenuLine("Remember window spots", RememberSpots));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Save as new setup...", null, (_, _) => OnUi(SaveSetupAs));
         menu.Items.Add("Rename...", null, (_, _) => OnUi(RenameSetup));
         menu.Items.Add(new ToolStripMenuItem("Delete", null, (_, _) => OnUi(DeleteSetup)) { Enabled = _cfg.Profiles.Count > 1 });
-        menu.Show(at, new Point(0, at.Height));
+        menu.Show(at, Point.Empty, ToolStripDropDownDirection.AboveRight);
     }
 
     void SaveSetupAs()
     {
         using var p = new TextPrompt("Save window setup", "Setup name");
         if (p.ShowDialog(this) != DialogResult.OK) return;
-        if (Profiles.Find(_cfg, p.Value) is { } old && MessageBox.Show(this, $"Replace the window setup '{old.Name}' with the spots you have now?", "Save window setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        if (Profiles.Find(_cfg, p.Value) is { } old && Msg.Show(this, $"Replace the window setup '{old.Name}' with the spots you have now?", "Save window setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, ok: "Replace") != DialogResult.OK) return;
         Profiles.SaveAs(_cfg, p.Value);
         Save(); RefreshSetups();
         Log($"Window setup '{_cfg.ActiveProfile}' saved. Changes to window spots now go into it; your other setups stay as they are.");
@@ -75,7 +62,7 @@ sealed partial class MainForm
 
     void DeleteSetup()
     {
-        if (MessageBox.Show(this, $"Delete the window setup '{_cfg.ActiveProfile}'? (Your characters stay.)", "Delete window setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        if (Msg.Show(this, $"Delete the window setup '{_cfg.ActiveProfile}'? (Your characters stay.)", "Delete window setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, ok: "Delete") != DialogResult.OK) return;
         if (!Profiles.DeleteActive(_cfg)) return;
         Save(); RefreshSetups(); RefreshCharacters();
         Log($"Window setup: {_cfg.ActiveProfile}.");
@@ -128,7 +115,7 @@ sealed partial class MainForm
             ConfigStore.WriteSafely(d.FileName, ConfigBackup.Export(_cfg, ask.WithoutPasswords));
             Log($"Settings exported to {d.FileName} {(ask.WithoutPasswords ? "without passwords. Login names and notes are in it, so only share it with people you trust." : "with your passwords, which only work on this PC and Windows login.")}");
         }
-        catch (Exception ex) { Log($"Couldn't export: {ex.Message}"); }
+        catch (Exception ex) { Problem($"Couldn't export: {ex.Message}"); }
     }
 
     void ImportSettings(string? folder)
@@ -141,14 +128,14 @@ sealed partial class MainForm
         try
         {
             var from = ConfigBackup.ReadImport(d.FileName);
-            if (MessageBox.Show(this, $"Replace your current settings with this file?\n\n{from.Accounts.Count} accounts, {from.Characters.Count} characters, {from.Groups.Count} saved parties, {from.Timers.Count} timers\n\n" +
-                    "What you have now is backed up first, so you can go back with Restore a backup.", "Import settings", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            if (Msg.Show(this, $"Replace your current settings with this file?\n\n{from.Accounts.Count} accounts, {from.Characters.Count} characters, {from.Groups.Count} saved parties, {from.Timers.Count} timers\n\n" +
+                    "What you have now is backed up first, so you can go back with Restore a backup.", "Import settings", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, ok: "Replace") != DialogResult.OK) return;
             ImportNow(from);
         }
         catch (Exception ex)
         {
             Log($"Nothing was imported: {ex.Message}");
-            MessageBox.Show(this, $"Nothing was changed.\n\n{ex.Message}", "Import settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Msg.Show(this, $"Nothing was changed.\n\n{ex.Message}", "Import settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -163,8 +150,8 @@ sealed partial class MainForm
         _ticked.Clear();
         _filter.Text = "";
         LoadSettingsUi(); RefreshAccounts(); RefreshSetups(); RefreshGroups(); RefreshCharacters(); RefreshTimers();
-        _lamLight.Visible = _cfg.ShowLamannia;
-        SetLogCollapsed(_cfg.LogCollapsed, save: false);
+        ShowLamanniaLight();
+        OpenLog();   // what was and wasn't taken over
         _cycler.Register(Handle, quiet: true);
         DdoLayout.UseGameFolder(_cfg.GameDirectory);
         _ = LoadServersAsync(refresh: true);

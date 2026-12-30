@@ -10,15 +10,15 @@ sealed partial class MainForm
     Panel BuildTimersPage()
     {
         var page = _pageTimers;
-        _timers.Columns.Add("Character", 180);
-        _timers.Columns.Add("Timer", 180);
-        _timers.Columns.Add("Time left", 120);
-        _timers.Columns.Add("Ends", 200);
+        _timers.Columns.Add("Character", 160);
+        _timers.Columns.Add("Timer", 260);
+        _timers.Columns.Add("Time left", 110);
+        _timers.Columns.Add("Ends", 190);
         _timers.EmptyText = "No timers yet.\nPress Log raid after a raid to start everyone's timer, or Start timer for a single character.";
         _timers.EmptyGlyph = "\uE916";
         _timers.DoubleClick += (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); };
         _timers.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveTimers(); };
-        var hint = Hint("Countdowns for raids and anything else. Finished a raid? Press Log raid: it starts the timer for your whole party and adds the run to your raid history. You'll get a notification when a timer is done.");
+        var header = new PageHeader("Timers", "Countdowns for raids and anything else. Finished a raid? Press Log raid: it starts the timer for your whole party and adds the run to your raid history. You'll get a notification when a timer is done.");
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 4) };
         SetUpRaidLists();
         var logRaid = Ui.Btn("Log raid...", (_, _) => AskLogRaid(), primary: true, glyph: Icons.Party);
@@ -41,7 +41,7 @@ sealed partial class MainForm
         page.Controls.Add(card);
         page.Controls.Add(BuildTimerViews(("Timers", _timers, timerButtons), ("Next unlocks", _unlocks, new Control[] { copy }), ("Raid history", _history, new Control[] { forget })));
         ShowTimerView(_timerViews[0].Tab);
-        page.Controls.Add(hint);
+        page.Controls.Add(header);
         page.Controls.Add(bottom);
         Theme.StyleListView(_timers);
         RefreshTimers();
@@ -50,10 +50,11 @@ sealed partial class MainForm
 
     List<GameTimer> SelectedTimers() => _timers.SelectedItems.Cast<ListViewItem>().Select(i => (GameTimer)i.Tag!).ToList();
 
-    string TimerText(string characterId)
+    /// <summary>The timer that ends first, and how many more this character has running. The time comes first, so it's still there when the raid's name is cut off.</summary>
+    (string Text, int More) TimerText(string characterId)
     {
-        var t = _cfg.Timers.Where(x => x.CharacterId == characterId && !x.Done).OrderBy(x => x.EndsUtc).FirstOrDefault();
-        return t == null ? "" : $"{t.Name}: {GameTimer.Short(t.Left)}";
+        var mine = _cfg.Timers.Where(x => x.CharacterId == characterId && !x.Done).OrderBy(x => x.EndsUtc).ToList();
+        return mine.Count == 0 ? ("", 0) : ($"{GameTimer.Short(mine[0].Left)}  ·  {mine[0].Name}", mine.Count - 1);
     }
 
     void RefreshTimers()
@@ -222,39 +223,6 @@ sealed partial class MainForm
     bool _checkingUpdate;
     Updater.Release? _newer;
 
-    /// <summary>The Update Hireling button at the top right of the window.</summary>
-    void BuildUpdateButton(Control banner)
-    {
-        var holder = new Panel { Dock = DockStyle.Right, BackColor = Theme.Back };
-        holder.Controls.Add(_updateHireling);
-        banner.Controls.Add(holder);   // right-most, with the bonus pill to its left
-        void Fit()
-        {
-            // Icon only when the window is too narrow for the title, the bonus pill and this.
-            var text = _newer != null ? $"Update to {_newer.Version}" : banner.Width < 960 ? "" : "Update Hireling";
-            if (_updateHireling.Text != text) _updateHireling.Text = text;
-            var size = _updateHireling.GetPreferredSize(Size.Empty);
-            holder.Width = size.Width + 14;
-            _updateHireling.Location = new Point(0, (holder.Height - size.Height) / 2);
-        }
-        _fitUpdateButton = Fit;
-        banner.Resize += (_, _) => Fit();
-        holder.Resize += (_, _) => Fit();
-        _tips.SetToolTip(_updateHireling, "Get the newest version of Hireling. Your settings are kept.");
-        _updateHireling.Click += async (_, _) => await CheckForUpdateAsync(UpdateCheck.Asked);
-        _updateTimer.Tick += async (_, _) => { if (_cfg.CheckForUpdates) await CheckForUpdateAsync(UpdateCheck.Quiet); };
-        _updateTimer.Start();
-    }
-    Action _fitUpdateButton = () => { };
-
-    void SetNewer(Updater.Release? r)
-    {
-        _newer = r;
-        _updateHireling.Primary = r != null; _updateHireling.Quiet = r == null;
-        _fitUpdateButton();
-        _updateHireling.Invalidate();
-    }
-
     /// <summary>Looks for a newer Hireling on GitHub and offers to install it. Quiet unless asked or something was found.</summary>
     async Task CheckForUpdateAsync(UpdateCheck how)
     {
@@ -273,15 +241,15 @@ sealed partial class MainForm
             {
                 if (!manual) return;
                 Log($"Hireling {Version} is the newest version.");
-                MessageBox.Show(this, $"You have the newest Hireling ({Version}).", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Msg.Show(this, $"You have the newest Hireling ({Version}).", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            if (known != r.Version) Log($"Hireling {r.Version} is available (you have {Version}). Press the Update button at the top right to get it.");
+            if (known != r.Version) Log($"Hireling {r.Version} is available (you have {Version}). Press Update at the bottom left to get it.");
             if (how == UpdateCheck.Quiet) return;
             var notes = r.Notes.Length > 600 ? r.Notes[..600] + "..." : r.Notes;
-            if (MessageBox.Show(this, $"Hireling {r.Version} is available. You have {Version}.\n\n{notes}\n\nUpdate now? Hireling will restart. Your settings are kept.",
-                    "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
-            if (_cts != null) { MessageBox.Show(this, "Hireling is busy launching or updating the game. Try again when it's done.", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (Msg.Show(this, $"Hireling {r.Version} is available. You have {Version}.\n\n{notes}\n\nUpdate now? Hireling will restart. Your settings are kept.",
+                    "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Information, ok: "Update now") != DialogResult.Yes) return;
+            if (_cts != null) { Msg.Show(this, "Hireling is busy launching or updating the game. Try again when it's done.", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             manual = true;   // they said yes, so tell them if it goes wrong
             await Updater.InstallAsync(r, new Progress<string>(SetStatus), CancellationToken.None);
             _exiting = true;
@@ -293,7 +261,7 @@ sealed partial class MainForm
             SetStatus("");
             Log($"Couldn't update Hireling: {ex.Message}");
             var why = ex is UnauthorizedAccessException ? "Windows won't let Hireling change its own folder. Move Hireling.exe somewhere like your Documents or Desktop and try again." : ex.Message;
-            if (MessageBox.Show(this, $"Couldn't update Hireling.\n\n{why}\n\nOpen the download page instead?", "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            if (Msg.Show(this, $"Couldn't update Hireling.\n\n{why}\n\nOpen the download page instead?", "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, ok: "Open page") == DialogResult.Yes)
                 Process.Start(new ProcessStartInfo($"https://github.com/{Updater.Repo(_cfg)}/releases/latest") { UseShellExecute = true });
         }
         finally { _checkingUpdate = false; SetStatus(""); }

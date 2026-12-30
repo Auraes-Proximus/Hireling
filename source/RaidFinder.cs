@@ -128,7 +128,7 @@ sealed class FoundRaidsDialog : Form
         if (found.Any(f => f is { FromGame: true, Sure: false }))
             help.Add("\"Check it\" means some of the text was hard to read. Compare it with the game first.");
         help.AddRange(notes);
-        var foot = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Padding = new Padding(10, 8, 10, 4), Dock = DockStyle.Top, Tag = "muted", Font = Theme.Small, Text = string.Join("\n", help) };
+        var foot = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Padding = new Padding(10, 8, 10, 4), Dock = DockStyle.Top, Tag = "muted", Font = Theme.Note, Text = string.Join("\n", help) };
 
         var buttons = Ui.OkCancel(this, () => true);
         if (AcceptButton is RoundButton ok)

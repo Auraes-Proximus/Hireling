@@ -145,7 +145,7 @@ sealed class LogRaidDialog : Form
     readonly NumericUpDown _d = new() { Minimum = 0, Maximum = 30, Width = 56 };
     readonly NumericUpDown _h = new() { Minimum = 0, Maximum = 23, Width = 56 };
     readonly NumericUpDown _m = new() { Minimum = 0, Maximum = 59, Width = 56 };
-    readonly Label _note = new() { AutoSize = true, MaximumSize = new Size(400, 0), Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 4, 3, 4) };
+    readonly Label _note = new() { AutoSize = true, MaximumSize = new Size(400, 0), Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 4, 3, 4) };
     readonly Label _err = new() { AutoSize = true };
 
     public string RaidName => _raid.Text.Trim();

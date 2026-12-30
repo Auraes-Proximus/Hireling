@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Hireling</AssemblyName>
     <RootNamespace>DDOLauncher</RootNamespace>
-    <Version>0.21.0</Version>
+    <Version>0.22.0</Version>
     <Product>Hireling</Product>
     <Description>Multi-account launcher for Dungeons &amp; Dragons Online</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

@@ -22,7 +22,10 @@ public sealed class AppConfig
     public string CycleHotkey { get; set; } = "Ctrl+Tab";
     public bool JumpHotkeys { get; set; } = true;
     public bool SeenNotice { get; set; }
-    public bool LogCollapsed { get; set; }
+    /// <summary>The Adventure log is open. Folded into the bar at the bottom otherwise.</summary>
+    public bool LogOpen { get; set; }
+    /// <summary>Show the details of the highlighted character next to the Party list.</summary>
+    public bool ShowDetails { get; set; } = true;
     /// <summary>Colour theme (a Palette Id). Empty = the default, Lantern.</summary>
     public string Theme { get; set; } = "";
     public bool ShowBonusDays { get; set; } = true;

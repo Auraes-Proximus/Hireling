@@ -28,6 +28,41 @@ static class Badges
     public static Color Ink(int group) => Theme.Current.Groups[group % Theme.Current.Groups.Length];
     public static Color Fill(int group) => Mix(Theme.Surface, Ink(group), 0.16f);
 
+    const TextFormatFlags PillText = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    public static int PillWidth(string text) => TextRenderer.MeasureText(text, Theme.Small, Size.Empty, PillText).Width + 20;
+
+    /// <summary>A plain grey pill for a character's own tags.</summary>
+    public static void Tag(Graphics g, string text, Rectangle r)
+    {
+        var state = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Theme.Round(r, r.Height / 2f))
+        using (var fill = new SolidBrush(Theme.FieldHover)) g.FillPath(fill, path);
+        g.Restore(state);
+        TextRenderer.DrawText(g, text, Theme.Small, new Rectangle(r.X + 8, r.Y, Math.Max(0, r.Width - 14), r.Height), Theme.Text,
+            PillText | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    /// <summary>A list cell with tags as pills, then plain text for whatever room is left.</summary>
+    public static void DrawTags(Graphics g, IEnumerable<string> tags, string after, Rectangle cell, Color text)
+    {
+        int h = Theme.Small.Height + 7, x = cell.X;
+        foreach (var t in tags)
+        {
+            int w = PillWidth(t);
+            if (x + w > cell.Right)
+            {
+                if (x > cell.X || cell.Width < 40) { TextRenderer.DrawText(g, "...", Theme.Body, new Rectangle(x, cell.Y, Math.Max(0, cell.Right - x), cell.Height), text, PillText | TextFormatFlags.VerticalCenter); return; }
+                w = cell.Width;
+            }
+            Tag(g, t, new Rectangle(x, cell.Y + (cell.Height - h) / 2, w, h));
+            x += w + 5;
+        }
+        if (after != "" && cell.Right - x > 20)
+            TextRenderer.DrawText(g, after, Theme.Body, new Rectangle(x + 2, cell.Y, cell.Right - x - 2, cell.Height), text,
+                PillText | TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+    }
+
     public static void Draw(Graphics g, Badge b, Rectangle cell, Color text)
     {
         const TextFormatFlags Flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;

@@ -107,6 +107,12 @@ Optional, and both halves are off until you turn them on in Settings. Nothing ha
 - **QuestListReader** takes one picture of each game window Hireling started, wipes out everything except bright text, and reads the timers that typing `/quest` puts in the chat. It reads the picture twice; if the two readings disagree, the row says "check it". **WindowsOcr** is the text reader built into Windows, so the picture never leaves your PC. No game memory is read and no keys are pressed.
 - **RaidNames** matches names that were read or spelled a little differently.
 
+### RosterSearch.cs and Badges.cs: finding characters
+RosterSearch decides which characters match the search box on the Party tab. Badges draws the coloured server names and account dots; the colours themselves are in Palette.cs (Groups).
+
+### Diagnostics.cs and MainForm.Diagnostics.cs: Copy diagnostics
+Builds the report on the Help tab. The **Redactor** takes out login names, character names, folders, passwords and ids. It learns names whenever settings are saved or something is logged, so a name you've since changed is still caught. If you add a log message with a private name in it that isn't in the settings, teach the Redactor about it.
+
 ### MainForm.Setups.cs: window setups and settings files
 The window setup picker under the Party list, and the export, import and restore buttons in Settings.
 

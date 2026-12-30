@@ -235,7 +235,8 @@ static class Theme
     }
 
     /// <summary>Owner-draw a ListView: clean headers, soft stripes, gold selection, rounded checkboxes.</summary>
-    public static void StyleListView(ListView lv)
+    /// <param name="badge">Cells that get a coloured badge or dot instead of plain text.</param>
+    public static void StyleListView(ListView lv, Func<ListViewItem, int, Badge?>? badge = null)
     {
         lv.OwnerDraw = true;
         lv.DrawColumnHeader += (_, e) =>
@@ -276,6 +277,7 @@ static class Theme
                 r = new Rectangle(box.Right + 8, r.Y, r.Width - (box.Right + 8 - r.X), r.Height);
             }
             else r.Inflate(-8, 0);
+            if (badge?.Invoke(e.Item, e.ColumnIndex) is { } mark) { Badges.Draw(g, mark, r, selected ? Text : Muted); return; }
             var text = e.SubItem.Text;
             var color = e.ColumnIndex == 0 ? (e.Item.Checked ? Gold : Text) : (text.StartsWith('●') ? Good : (selected ? Text : Muted));
             TextRenderer.DrawText(g, text, e.ColumnIndex == 0 ? BodyBold : Body, r, color,

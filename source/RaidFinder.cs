@@ -21,6 +21,9 @@ static class RaidFinder
         var notes = new List<string>();
         if (cfg.FindRaidsInGame)
         {
+            Diagnostics.OcrLast = $"{Diagnostics.Now}, didn't finish";
+            int seen = 0, read = 0, unsure = 0;
+            string problem = "";
             var windows = GameWindows(cfg);
             if (windows.Count == 0) notes.Add("No DDO window is open, so there was no /quest list to read.");
             foreach (var (window, who) in windows)
@@ -33,23 +36,30 @@ static class RaidFinder
                         using var picture = QuestListReader.Capture(window);
                         return picture == null ? null : QuestListReader.Read(picture, ct);
                     }, ct);
+                    if (timers != null) { seen++; read += timers.Count; unsure += timers.Count(t => !t.Sure); }
                     if (timers == null) notes.Add($"Couldn't see {who.DisplayName}'s window. It mustn't be minimized or in exclusive full screen.");
                     else if (timers.Count == 0) notes.Add($"No raid timers seen in {who.DisplayName}'s chat. Type /quest there first and leave the list showing.");
                     else found.AddRange(timers.Select(t => new FoundRaid(who, t.Raid, DateTime.UtcNow + t.Left, true, t.Sure)));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException) { notes.Add($"Couldn't read {who.DisplayName}'s window: {ex.Message}"); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { notes.Add($"Couldn't read {who.DisplayName}'s window: {ex.Message}"); problem = $", error: {ex.Message}"; }
             }
+            Diagnostics.OcrLast = $"{Diagnostics.Now}, read {seen} of {windows.Count} game windows, {read} raid timers ({unsure} to check){problem}";
         }
         if (cfg.FindRaidsOnline)
         {
+            Diagnostics.AuditLast = $"{Diagnostics.Now}, didn't finish";
+            int before = notes.Count;
             try
             {
                 var (raids, problems) = await DdoAudit.FindAsync(cfg.Characters.ToList(), cfg.DefaultServer, ct);
                 found.AddRange(raids.Select(r => new FoundRaid(r.Character, r.Raid, r.LeftUtc + RaidNames.Lockout, false, true)));
                 notes.AddRange(problems);
+                Diagnostics.AuditLast = $"{Diagnostics.Now}, worked, {raids.Count} raids, {problems.Count} characters it couldn't look up";
+                before = notes.Count;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { notes.Add("DDO Audit took too long to answer. Try again later."); }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException) { notes.Add(ex is HttpRequestException { HttpRequestError: HttpRequestError.Unknown } ? ex.Message : "Couldn't reach DDO Audit. Try again later."); }
+            if (notes.Count > before) Diagnostics.AuditLast = $"{Diagnostics.Now}, failed: {notes[^1]}";
         }
         return (Merge(found, cfg.Timers, logged, DateTime.UtcNow), notes.Distinct().ToList());
     }

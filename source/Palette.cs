@@ -34,6 +34,13 @@ sealed record Palette
     public Color Bad { get; init; } = Color.FromArgb(220, 70, 60);
     public Color Error { get; init; } = Color.IndianRed;
 
+    /// <summary>Colours that tell servers and accounts apart (see Badges.cs). The first five belong to the current servers.</summary>
+    public Color[] Groups { get; init; } =
+    {
+        C(120, 182, 255), C(200, 162, 255), C(92, 210, 200), C(255, 170, 110), C(246, 154, 200),
+        C(178, 212, 108), C(164, 172, 255), C(226, 200, 112), C(240, 160, 150), C(150, 206, 232),
+    };
+
     static Color C(int r, int g, int b) => Color.FromArgb(r, g, b);
 
     /// <summary>The first one is the default.</summary>
@@ -102,6 +109,11 @@ sealed record Palette
             Accent = C(120, 74, 8), OnAccent = C(255, 250, 240), Glow = C(222, 175, 70),
             Primary = C(154, 34, 30), PrimaryHot = C(178, 46, 40), PrimaryOff = C(219, 198, 184),
             Good = C(34, 116, 52), Warn = C(184, 116, 0), Bad = C(190, 44, 36), Error = C(172, 34, 28),
+            Groups = new[]
+            {
+                C(20, 86, 160), C(112, 52, 168), C(0, 98, 94), C(150, 68, 8), C(160, 36, 104),
+                C(70, 98, 10), C(68, 66, 176), C(116, 84, 0), C(158, 50, 38), C(24, 92, 120),
+            },
         },
     };
 

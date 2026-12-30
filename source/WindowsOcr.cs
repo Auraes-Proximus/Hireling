@@ -70,6 +70,27 @@ static unsafe class WindowsOcr
         }
     }
 
+    /// <summary>For Copy diagnostics: can Windows read text here? Doesn't read anything. Call it off the window's thread.</summary>
+    public static string Status()
+    {
+        bool started = false;
+        IntPtr engines = IntPtr.Zero, engine = IntPtr.Zero;
+        try
+        {
+            started = RoInitialize(1) >= 0;
+            engines = Factory("Windows.Media.Ocr.OcrEngine", OcrEngineStatics);
+            engine = Get(engines, 10 /* TryCreateFromUserProfileLanguages */);
+            return engine == IntPtr.Zero ? "none for this Windows language" : "ready";
+        }
+        catch (Exception ex) { return $"not available ({ex.GetType().Name}, 0x{ex.HResult:X8})"; }
+        finally
+        {
+            if (engine != IntPtr.Zero) Marshal.Release(engine);
+            if (engines != IntPtr.Zero) Marshal.Release(engines);
+            if (started) RoUninitialize();
+        }
+    }
+
     static IntPtr ToSoftwareBitmap(Bitmap picture)
     {
         int w = picture.Width, h = picture.Height;

@@ -41,7 +41,9 @@ sealed partial class MainForm : Form
     bool _syncingTicks, _refreshingList;
     /// <summary>Ticked characters by id; kept here so a filter can hide rows without losing ticks.</summary>
     readonly HashSet<string> _ticked = new();
-    readonly TextBox _filter = new() { PlaceholderText = "Filter: name, account, server, tag, note" };
+    readonly TextBox _filter = new() { PlaceholderText = "Search name, account, server, tag, note", AccessibleName = "Search characters" };
+    readonly Label _filterCount = new() { AutoSize = true, Dock = DockStyle.Right, Tag = "muted", Visible = false, Padding = new Padding(4, 0, 0, 0) };
+    readonly Label _filterClear = new() { Text = Icons.Close, AutoSize = true, Dock = DockStyle.Right, Tag = "muted", Visible = false, Cursor = Cursors.Hand, Padding = new Padding(4, 3, 0, 0), AccessibleName = "Clear search" };
     // Timers page
     readonly Panel _pageTimers = new() { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 4), Visible = false };
     readonly HintListView _timers = new() { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, HideSelection = false, MultiSelect = true };
@@ -86,6 +88,7 @@ sealed partial class MainForm : Form
     SplitContainer _split = null!;
     Panel _logWrap = null!;
     int _logOpenHeight = 170;
+    bool _logSqueezed;
     static readonly string Version = Application.ProductVersion.Split('+')[0];
 
     public MainForm(AppConfig cfg, StartupOptions startup)
@@ -97,7 +100,7 @@ sealed partial class MainForm : Form
         Text = "Hireling";
         Icon = Theme.AppIcon();
         Size = new Size(1060, 720);
-        MinimumSize = new Size(760, 540);
+        MinimumSize = new Size(760, 660);   // any lower and the Party list has no room
         StartPosition = FormStartPosition.CenterScreen;
         Theme.DarkTitleBar(this);
 
@@ -132,7 +135,7 @@ sealed partial class MainForm : Form
 
         Theme.Apply(this);
         _log.BackColor = Theme.LogBack; _log.ForeColor = Theme.Muted; _log.Font = Theme.Mono; _log.BorderStyle = BorderStyle.None;
-        Theme.StyleListView(_chars);
+        Theme.StyleListView(_chars, PartyBadge);
         Theme.StyleListView(_accounts);
         _status.RightText = $"Hireling v{Version}";
 
@@ -141,6 +144,8 @@ sealed partial class MainForm : Form
             split.Panel2MinSize = _logHeader.Height;
             split.SplitterDistance = Math.Max(250, split.Height - _logOpenHeight);
             if (_cfg.LogCollapsed) SetLogCollapsed(true, save: false);
+            split.Resize += (_, _) => SqueezeLog();
+            SqueezeLog();
         };
         Shown += async (_, _) => await OnShownAsync();
         FormClosing += (_, e) =>
@@ -264,19 +269,37 @@ sealed partial class MainForm : Form
         menu.Items.Add("Edit...", null, (_, _) => { if (Highlighted() is { } c) EditCharacter(c); });
         menu.Items.Add("Start a timer...", null, (_, _) => { if (Highlighted() is { } c) StartTimer(c.Id); });
         menu.Items.Add("Remove", null, (_, _) => RemoveCharacter());
+        menu.Items.Add(new ToolStripSeparator());
+        var onlyServer = menu.Items.Add("", null, (_, _) => { if (Highlighted() is { } c) _filter.Text = RosterSearch.Only("server", GameLauncher.StripTag(ServerOf(c))); });
+        var onlyAccount = menu.Items.Add("", null, (_, _) => { if (Highlighted() is { } c && _cfg.FindAccount(c.AccountId) is { } a) _filter.Text = RosterSearch.Only("account", a.Username); });
+        var everyone = menu.Items.Add("Show everyone", null, (_, _) => _filter.Text = "");
+        menu.Opening += (_, _) =>
+        {
+            var c = Highlighted();
+            var server = c == null ? "" : GameLauncher.StripTag(ServerOf(c));
+            var account = c == null ? "" : _cfg.FindAccount(c.AccountId)?.Username ?? "";
+            onlyServer.Text = $"Show only {server.Replace("&", "&&")}"; onlyServer.Available = server != "";
+            onlyAccount.Text = $"Show only account {account.Replace("&", "&&")}"; onlyAccount.Available = account != "";
+            everyone.Enabled = _filter.Text.Trim() != "";
+        };
         _chars.ContextMenuStrip = menu;
         _chars.MouseDown += (_, e) => { if (e.Button == MouseButtons.Right && _chars.HitTest(e.Location).Item is { } it) it.Selected = true; };
 
         var hint = Hint("Tick the box next to each character you want to bring, then press Launch party (one character per account).  " +
                         "To play a single character, double-click it, or right-click > Play just this character.");
 
-        var partyBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 2, 0, 6), WrapContents = false };
+        var partyBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 2, 0, 6), WrapContents = true };
         partyBar.Controls.Add(new Label { Text = "Saved party", AutoSize = true, Margin = new Padding(0, 9, 8, 0), Tag = "heading" });
         partyBar.Controls.Add(_groups);
         _groups.SelectedIndexChanged += (_, _) => CheckGroupMembers();
         partyBar.Controls.Add(Ui.Btn("Save ticked as party...", (_, _) => SaveGroup(), glyph: Icons.Save));
         partyBar.Controls.Add(Ui.Btn("Delete party", (_, _) => DeleteGroup(), glyph: Icons.Delete, quiet: true));
-        var filterField = Card.Field(_filter, 250);
+        var filterField = Card.Field(_filter, 310);
+        _filterClear.Font = Icons.Font(7.5f);
+        _filterClear.Click += (_, _) => { _filter.Text = ""; _filter.Focus(); };
+        _tips.SetToolTip(_filterClear, "Show everyone (Esc)");
+        filterField.Controls.Add(_filterCount);
+        filterField.Controls.Add(_filterClear);
         filterField.Margin = new Padding(18, 3, 3, 3);
         partyBar.Controls.Add(filterField);
         _filter.TextChanged += (_, _) => RefreshCharacters();
@@ -321,6 +344,7 @@ sealed partial class MainForm : Form
         page.Controls.Add(hint);
         page.Controls.Add(rowBar);
         page.Controls.Add(bottom);
+        page.Resize += (_, _) => hint.Visible = page.Height >= 340 && page.Width >= 860;   // in a small window the list needs the room more
         return page;
     }
 
@@ -512,6 +536,7 @@ sealed partial class MainForm : Form
 
         Section("Getting started", Icons.Info,
             "1.  Settings: check the DDO game folder (press Find).\n2.  Accounts: add each DDO account and its password.\n3.  Party: Add character for each character you play (name, account, server).\n4.  Tick the characters you want and press Launch party.");
+        stack.Controls.Add(BuildReportSection());
         Section("Party", Icons.Party,
             "Tick = in the next launch. Click a row just to highlight it for Edit or Remove.\nDouble-click a character (or right-click > Play just this character) to play only that one.\nOne character per account at a time: ticking a second one on the same account unticks the first.\nSave ticked as party keeps a group you launch often.");
 
@@ -545,7 +570,7 @@ sealed partial class MainForm : Form
         Section("Raid log", Icons.Party, "After a raid, press Log raid on the Timers tab (or right-click the lantern by the clock). Whoever is in game is already ticked, or your ticked party if no game is open. Enter starts everyone's timer and adds the run to your raid history. You can also set a key for it under Settings > Hotkeys, to press while you're in the game.\nNext unlocks shows who can raid now, who comes off timer when, and when each saved party is complete again. Copy for Discord puts that in a message where everyone sees the times in their own time zone.");
         Section("Finding raids", Icons.Search, "Optional, and off until you turn it on under Settings > Finding raids. Find raids on the Timers tab then suggests raids to log, and you tick the ones that are right. It can ask DDO Audit (a fan site) which raids your characters left recently, or read the list you get by typing /quest in game.");
         Section("Backups", Icons.Save, "Hireling keeps your last 10 settings backups by itself, and offers the newest if the settings file ever gets damaged. Under Settings > Your data you can restore one, export your settings to a file (without passwords unless you ask), or import a file. An import backs up what you have first.");
-        Section("Tags, notes and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server, tags or notes match. Notes are for anything longer; the Party list shows the first line, and hovering shows the rest. Ticked characters stay ticked while hidden.");
+        Section("Search, tags and notes", Icons.Search, "Type in the search box on the Party tab (Ctrl+F) to show only characters whose name, account, server, tags or notes match; Esc shows everyone again. Several words all have to match, in any order. To look in one place, type server:thrane, account:, name:, tag: or note:, or right-click a character and pick Show only.\nEach server has its own color in the list, and the dot shows which characters share an account.\nGive characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Notes are for anything longer; the Party list shows the first line, and hovering shows the rest. Ticked characters stay ticked while hidden.");
         Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. To get the newest Hireling, press Update Hireling at the top right; it lights up when there's a new one. It downloads, installs and restarts by itself, and your accounts and settings are kept.");
         Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a colored pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
         Section("Colors", "\uE790", "Pick a color theme under Settings > Appearance. Lantern is the original look.");
@@ -587,10 +612,25 @@ sealed partial class MainForm : Form
     /// <summary>Ticked characters in Party list order (hidden ones included).</summary>
     List<CharacterEntry> TickedList() => _cfg.Characters.Where(c => _ticked.Contains(c.Id)).ToList();
 
-    static bool MatchesFilter(CharacterEntry c, string account, string filter)
+    /// <summary>The server a character plays on, also when it's the default one.</summary>
+    string ServerOf(CharacterEntry c) => c.Server == "" ? _cfg.DefaultServer : c.Server;
+
+    /// <summary>Colours in the Party list: a pill for the server, and a dot for the account once there's more than one.</summary>
+    Badge? PartyBadge(ListViewItem item, int column)
     {
-        var hay = string.Join(" ", new[] { c.Name, account, c.Server, string.Join(" ", c.Tags), c.Notes }).ToLowerInvariant();
-        return filter.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).All(hay.Contains);
+        var c = (CharacterEntry)item.Tag!;
+        if (column == 2 && ServerOf(c) is { Length: > 0 } server)
+            return new Badge(GameLauncher.StripTag(server), Badges.ServerGroup(server), After: c.Server == "" ? "default" : "");
+        if (column == 1 && _cfg.Accounts.Count > 1 && _cfg.Accounts.FindIndex(a => a.Id == c.AccountId) is >= 0 and var i)
+            return new Badge(item.SubItems[1].Text, i, Dot: true);
+        return null;
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.F) && _pageParty.Visible) { _filter.Focus(); _filter.SelectAll(); return true; }
+        if (keyData == Keys.Escape && _filter.Focused && _filter.Text != "") { _filter.Text = ""; return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 
     /// <summary>Updates the Status column from the clients this launcher started.</summary>
@@ -631,6 +671,7 @@ sealed partial class MainForm : Form
 
     async Task OnShownAsync()
     {
+        _redactor.Note(_startup);
         Log($"Hireling {Version}");
         if (!_cfg.SeenNotice)
         {
@@ -891,6 +932,18 @@ sealed partial class MainForm : Form
         }
     }
 
+    /// <summary>In a short window the log gives up some of its height, so the Party list keeps a few rows. It gets it back when there's room.</summary>
+    void SqueezeLog()
+    {
+        if (_logHeader.Collapsed || WindowState == FormWindowState.Minimized) return;
+        int now = _split.Height - _split.SplitterDistance - _split.SplitterWidth, room = Math.Max(100, _split.Height - _split.SplitterWidth - 390);
+        if (!_logSqueezed && now <= room) return;
+        if (!_logSqueezed) _logOpenHeight = now;
+        _logSqueezed = room < _logOpenHeight;
+        try { _split.SplitterDistance = Math.Max(_split.Panel1MinSize, _split.Height - _split.SplitterWidth - Math.Min(room, _logOpenHeight)); }
+        catch (InvalidOperationException) { }
+    }
+
     /// <summary>Folds the Adventure log down to its header (or opens it again).</summary>
     void SetLogCollapsed(bool collapsed, bool save)
     {
@@ -898,7 +951,7 @@ sealed partial class MainForm : Form
         {
             if (collapsed)
             {
-                if (!_logHeader.Collapsed) _logOpenHeight = Math.Max(120, _split.Height - _split.SplitterDistance - _split.SplitterWidth);
+                if (!_logHeader.Collapsed && !_logSqueezed) _logOpenHeight = Math.Max(120, _split.Height - _split.SplitterDistance - _split.SplitterWidth);
                 _logWrap.Visible = false;
                 _split.SplitterDistance = Math.Max(_split.Panel1MinSize, _split.Height - _split.SplitterWidth - _logHeader.Height);
                 _split.IsSplitterFixed = true;
@@ -912,6 +965,7 @@ sealed partial class MainForm : Form
         }
         catch (InvalidOperationException) { }
         _logHeader.Collapsed = collapsed;
+        SqueezeLog();
         if (save) { _cfg.LogCollapsed = collapsed; Save(); }
     }
 
@@ -1062,7 +1116,7 @@ sealed partial class MainForm : Form
         foreach (var c in _cfg.Characters)
         {
             var acct = _cfg.FindAccount(c.AccountId)?.Username ?? "(missing)";
-            if (filter != "" && !MatchesFilter(c, acct, filter)) continue;
+            if (filter != "" && !RosterSearch.Matches(c, acct, ServerOf(c), filter)) continue;
             var title = c.WindowTitle != "" ? c.WindowTitle : $"DDO - {(c.Name != "" ? c.Name : acct)}";
             var mode = c.DisplayMode switch
             {
@@ -1073,13 +1127,17 @@ sealed partial class MainForm : Form
             };
             var spot = Placement.Describe(c);
             var window = string.Join("  ·  ", new[] { title, mode, spot }.Where(x => x != ""));
-            var firstLine = c.Notes.Split('\n')[0].Trim();
+            var firstLine = RosterSearch.NoteLine(c, filter);
             var tags = string.Join("  ·  ", new[] { string.Join(", ", c.Tags), firstLine == "" ? "" : "✎ " + firstLine }.Where(x => x != ""));
             var item = new ListViewItem(new[] { c.DisplayName, acct, c.Server == "" ? "(default)" : c.Server, "", tags, window }) { Tag = c, ToolTipText = c.Notes, Checked = _ticked.Contains(c.Id), Selected = c.Id == selId };
             _chars.Items.Add(item);
         }
         _chars.EndUpdate();
         _refreshingList = false;
+        int shown = _chars.Items.Count, hidden = _ticked.Count(id => !_chars.Items.Cast<ListViewItem>().Any(i => ((CharacterEntry)i.Tag!).Id == id));
+        _filterCount.Text = $"{shown} of {_cfg.Characters.Count}";
+        _tips.SetToolTip(_filterCount, hidden == 0 ? "" : $"{hidden} ticked character{(hidden == 1 ? " is" : "s are")} hidden by the search, and still in the launch.");
+        _filterCount.Visible = _filterClear.Visible = filter != "";
         _chars.EmptyText = filter != "" && _cfg.Characters.Count > 0
             ? $"No characters match \"{filter}\"."
             : "No characters yet.\nAdd your DDO logins on the Accounts tab, then press Add character below.";
@@ -1228,6 +1286,7 @@ sealed partial class MainForm : Form
         if (_loadingSettings) return;
         var dirChanged = !string.Equals(_cfg.GameDirectory, _gameDir.Text.Trim(), StringComparison.OrdinalIgnoreCase);
         _cfg.GameDirectory = _gameDir.Text.Trim();
+        var serverChanged = _cfg.DefaultServer != _defaultServer.Text.Trim();
         _cfg.DefaultServer = _defaultServer.Text.Trim();
         _cfg.Prefer64Bit = _x64.Checked;
         _cfg.RenameWindows = _rename.Checked;
@@ -1249,10 +1308,12 @@ sealed partial class MainForm : Form
         Save();
         if (dirChanged) DdoLayout.UseGameFolder(_cfg.GameDirectory);
         if (dirChanged && _cfg.GameDirectory != "") _ = LoadServersAsync(refresh: true);
+        if (serverChanged) RefreshCharacters();   // the default server shows in the list
     }
 
     void Save()
     {
+        _redactor.Note(_cfg);
         try { ConfigStore.Save(_cfg); }
         catch (Exception ex) { Log($"Couldn't save settings: {ex.Message}"); }
     }
@@ -1271,6 +1332,7 @@ sealed partial class MainForm : Form
     {
         if (InvokeRequired) { OnUi(() => Log(msg)); return; }
         if (_log.IsDisposed) return;
+        _redactor.Note(_cfg);
         if (_log.TextLength > LogMax)
         {
             // Left in the tray for days: drop the oldest lines.

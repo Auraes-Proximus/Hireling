@@ -18,7 +18,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **Timers tab:** pick a raid (type part of its name to jump to it) and Hireling counts down the 2 day 18 hour raid lockout per character, with a pop-up when it's done.
 - **Log raid:** after a raid, one press (Timers tab, tray menu, or a key you choose in Settings) starts the timer for everyone who was there and adds the run to your raid history. *Next unlocks* shows who can raid now and who comes off timer when; *Copy for Discord* turns that into a message with times in each reader's own time zone.
 - **Find raids** (optional, off by default): suggests raids to log, from the fan site DDO Audit and/or the list you get by typing `/quest` in game. You tick the ones that are right. Turn either on under Settings > Finding raids.
-- **Tags, notes and filter:** tag characters (e.g. "raid", "farm"), keep notes on each, and filter the Party list by name, tag, note, account or server. The arrow buttons change the order.
+- **Search, tags and notes:** tag characters (e.g. "raid", "farm"), keep notes on each, and search the Party list by name, tag, note, account or server (Ctrl+F). `server:thrane`, `account:`, `name:`, `tag:` and `note:` look in one place only. Each server has its own color, and a dot shows which characters share an account. The arrow buttons change the order.
 - **Window setups:** keep several window arrangements (e.g. two monitors, laptop), switch between them under the Party list or from the tray, and move games that are already open.
 - **Login hiccups:** if DDO's servers time out or answer with an error, Hireling tries again up to three times (after 2, 5 and 10 seconds). A wrong password is never retried.
 - **Backups:** the last 10 copies of your settings are kept automatically, and the newest is offered if the settings file is ever damaged. Settings > Your data also has export (without passwords by default), import and restore.
@@ -27,6 +27,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
 - **Update Hireling** (button at the top right): gets the newest version from this GitHub page, checks it, installs it and restarts, keeping your settings. Hireling also looks by itself when it starts and lights the button up when there's a new version; you can turn that off under Settings > Tray and updates.
 - **Help tab:** short how-to for everything.
+- **Copy diagnostics** (Help tab): copies a report to paste into a bug report: versions, settings, the last error and the end of the Adventure log. Login names, character names, folders, passwords and ids are taken out, and Hireling doesn't send it anywhere. Read it over before you post it.
 - **Server light** (top right): green = online, amber = queue/busy, red = offline, grey = closed. Hover for every server. Click it to choose which server it shows, turn the Lamannia light on or off, or check now.
 - **Lamannia light:** a second light next to it for the preview server. It's grey (closed) most of the time, between previews. Click to re-check.
 - **Ticking:** click the tick box at the left edge of a row; one click = one toggle. Clicking elsewhere on the row only highlights it.

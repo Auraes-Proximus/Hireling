@@ -60,6 +60,25 @@ static class Placement
         return new Rectangle(Math.Clamp(r.X, wa.X, wa.Right - w), Math.Clamp(r.Y, wa.Y, wa.Bottom - h), w, h);
     }
 
+    static bool Near(Rectangle a, Rectangle b) =>
+        Math.Abs(a.X - b.X) <= 3 && Math.Abs(a.Y - b.Y) <= 3 && Math.Abs(a.Width - b.Width) <= 3 && Math.Abs(a.Height - b.Height) <= 3;
+
+    /// <summary>The monitor (0 = first, left to right) this rectangle covers completely, taskbar included, or -1.</summary>
+    public static int WholeMonitor(Rectangle r) => Array.FindIndex(Monitors(), m => Near(r, m.Bounds));
+
+    /// <summary>
+    /// A window that covers a whole monitor is a fullscreen one. Kept as "windowed, at 0,0 3440x1440" it would come back with a title bar,
+    /// under the taskbar, at a slightly wrong resolution. Up to 0.22.1 "Remember window spots" saved it that way; this puts it right.
+    /// </summary>
+    public static bool FixFullscreen(WindowSpot s)
+    {
+        if (s.DisplayMode == DisplayMode.FullScreen || s.Placement != PlacementKind.Custom) return false;
+        int i = WholeMonitor(new Rectangle(s.X, s.Y, s.W, s.H));
+        if (i < 0) return false;
+        s.DisplayMode = DisplayMode.FullScreenWindowed; s.Placement = PlacementKind.Full; s.Monitor = i;
+        return true;
+    }
+
     public static string Describe(CharacterEntry ch)
     {
         if (ch.Placement == PlacementKind.None) return "";

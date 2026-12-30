@@ -875,11 +875,20 @@ sealed partial class MainForm : Form
             if (h == IntPtr.Zero) continue;
             var r = WindowTools.VisibleBounds(h);
             if (r.Width < 200 || r.Height < 150) continue;
+            n++;
+            int whole = Placement.WholeMonitor(r);
+            if (whole >= 0)
+            {
+                // It fills the monitor, so it's a fullscreen game: keep it one instead of turning it into a window of that size.
+                if (ch.DisplayMode == DisplayMode.FullScreen) { Log($"{ch.DisplayName}: stays fullscreen."); continue; }
+                ch.DisplayMode = DisplayMode.FullScreenWindowed; ch.Placement = PlacementKind.Full; ch.Monitor = whole;
+                Log($"{ch.DisplayName}: will open fullscreen windowed on monitor {whole + 1}.");
+                continue;
+            }
             ch.Placement = PlacementKind.Custom;
             ch.X = r.X; ch.Y = r.Y; ch.W = r.Width; ch.H = r.Height;
             if (ch.DisplayMode is DisplayMode.GameSetting or DisplayMode.FullScreen) ch.DisplayMode = DisplayMode.Windowed;
             Log($"{ch.DisplayName}: will open at {r.X},{r.Y}, {r.Width}x{r.Height} (windowed).");
-            n++;
         }
         if (n > 0 && _cfg.Profiles.Count > 1) Log($"Saved in the window setup '{_cfg.ActiveProfile}'.");
         if (n == 0) { Log("No game windows from Hireling are open. Launch your characters, drag their windows where you want them, then press this again."); return; }

@@ -85,7 +85,7 @@ sealed partial class MainForm
                 if (await Task.Run(() => WindowTools.MoveNow(rc.Pid, spot))) moved++; else stay.Add(ch.DisplayName);
             }
             if (moved > 0) Log($"Moved {moved} game window{(moved == 1 ? "" : "s")} to the '{_cfg.ActiveProfile}' spots. A change between windowed and fullscreen only shows the next time you launch.");
-            if (stay.Count > 0) Log($"Left where they are: {string.Join(", ", stay)} (no window spot in this setup, fullscreen, or no window yet).");
+            if (stay.Count > 0) Log($"Left where they are: {string.Join(", ", stay)} (no window spot in this setup, switching to or from fullscreen, or no window yet).");
             if (moved + stay.Count == 0) Log("No games from Hireling are open.");
         }
         finally { _applyingSpots = false; }

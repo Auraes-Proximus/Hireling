@@ -267,6 +267,13 @@ public static class ConfigStore
         var cfg = JsonSerializer.Deserialize<AppConfig>(json, Options) ?? throw new JsonException("The settings file is empty.");
         Tidy(cfg);
         Profiles.EnsureOne(cfg);
+        foreach (var c in cfg.Characters)
+        {
+            var spot = WindowSpot.From(c);
+            if (Placement.FixFullscreen(spot)) spot.ApplyTo(c);
+        }
+        foreach (var p in cfg.Profiles)
+            foreach (var spot in p.Spots.Values) Placement.FixFullscreen(spot);
         if (cfg.ConfigVersion < 2)
         {
             // Earlier builds could save these two as off by accident while loading the settings screen.

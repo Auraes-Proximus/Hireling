@@ -328,7 +328,7 @@ sealed class TimerDialog : Form
     const int RaidLockout = (2 * 24 + 18) * 60;
 
     /// <summary>All raids listed on the DDO wiki "Raid" page, Dec 2026. Heroic Tempest's Spine is left out: it has no timer.</summary>
-    static readonly string[] Raids =
+    internal static readonly string[] Raids =
     {
         "A Vision of Destruction", "Ascension Chamber", "Caught in the Web", "Defiler of the Just", "Den of Vipers",
         "Fire on Thunder Peak", "Fire Over Morgrave", "Hound of Xoriat", "Hunt or Be Hunted", "Killing Time",

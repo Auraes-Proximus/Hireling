@@ -18,9 +18,10 @@ sealed partial class MainForm
         _timers.EmptyGlyph = "\uE916";
         _timers.DoubleClick += (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); };
         _timers.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveTimers(); };
-        var hint = Hint("Countdowns you start yourself; Hireling never reads the game. Finished a raid? Start its timer here, or right-click the character on the Party tab. You'll get a notification when it's done.");
+        var hint = Hint("Countdowns for raids and anything else. Finished a raid? Start its timer here, or right-click the character on the Party tab. You'll get a notification when it's done.");
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 4) };
         bottom.Controls.Add(Ui.Btn("Start timer...", (_, _) => StartTimer(Highlighted()?.Id), glyph: Icons.Add));
+        bottom.Controls.Add(BuildFindRaidsButton());
         bottom.Controls.Add(Ui.Btn("Restart", (_, _) => RestartTimers(), glyph: Icons.Refresh));
         bottom.Controls.Add(Ui.Btn("Edit...", (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); }, glyph: Icons.Edit));
         bottom.Controls.Add(Ui.Btn("Remove", (_, _) => RemoveTimers(), glyph: Icons.Delete, quiet: true));

@@ -416,6 +416,14 @@ sealed partial class MainForm : Form
         Note("A crash is a game that closes with an error. Closing games yourself or with Close all games never asks.");
         stack.Controls.Add(Ui.Section("When a game closes", Icons.Shield, g));
 
+        // Finding raids
+        NewGrid();
+        Check(_raidsOnline);
+        Note("Adds a Find raids button to the Timers tab. When you press it, Hireling sends your character and server names to DDO Audit, a free fan site, and shows the raids it saw them leave in the last 66 hours. It can't tell whether you finished one.");
+        Check(_raidsInGame);
+        Note("Type /quest in game, then press Find raids. Hireling takes a picture of each game window it started and reads the timers in the chat, on this PC only. It doesn't read the game's memory. DDO's Code of Conduct doesn't allow third-party tools without permission, so turning this on is your choice.");
+        stack.Controls.Add(Ui.Section("Finding raids", Icons.Search, g));
+
         // Tray and updates
         NewGrid();
         Check(_trayBox);
@@ -453,6 +461,8 @@ sealed partial class MainForm : Form
         _updateRepo.Leave += (_, _) => SaveSettings();
         foreach (var cb in new[] { _x64, _rename, _updateFirst, _highRes, _trayBox, _closeTrayBox, _updatesBox })
             cb.CheckedChanged += (_, _) => SaveSettings();
+        foreach (var cb in new[] { _raidsOnline, _raidsInGame })
+            cb.CheckedChanged += (_, _) => { SaveSettings(); ShowFindRaidsButton(); };
         _bonusDays.CheckedChanged += async (_, _) =>
         {
             SaveSettings();
@@ -469,7 +479,7 @@ sealed partial class MainForm : Form
         "Hireling is a free, unofficial fan-made tool. It is not made, endorsed or supported by Standing Stone Games or Daybreak Game Company. " +
         "Dungeons & Dragons Online and DDO are trademarks of their respective owners; Dungeons & Dragons is a trademark of Wizards of the Coast.\n\n" +
         "Hireling only does what the official launcher does (logs in, picks a server, starts and patches the game) plus things outside the game " +
-        "(window placement, hotkeys, UI layout files). It does not read or change the game while it runs.\n\n" +
+        "(window placement, hotkeys, UI layout files). It never reads the game's memory or changes the game. Optional extras that look at a picture of the game window are off unless you turn them on.\n\n" +
         "It is provided as is, without any warranty. Use it at your own risk; you are responsible for following DDO's Terms of Service and Code of Conduct.";
 
     Panel BuildHelpPage()
@@ -510,7 +520,8 @@ sealed partial class MainForm : Form
             "New layout... asks how many hotbars and chat windows you want, then opens the ghost view so you can drag them where you like.\nDouble-click a saved layout (or use the pencil) to edit it in the ghost view; the bin button deletes it to the Recycle Bin after asking.\nOr pick one of your saved DDO layouts, a screen or window size, and how many hotbars and where.\nSave to DDO, then in game type the load command (it's copied for you), e.g. /ui layout load H-1920x1080-center2\nTo save your current in-game UI first: /ui layout save MyUI");
         Section("Updating the game", Icons.Download, "Update game patches DDO without the official launcher. Close all game windows first.");
         Section("Server lights", Icons.Info, "Green = up, amber = queue or busy, red = down, grey = closed. Click the light to choose which server it shows.");
-        Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done. Hireling never reads the game for these.");
+        Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done.");
+        Section("Finding raids", Icons.Search, "Optional, and off until you turn it on under Settings > Finding raids. Find raids on the Timers tab then suggests raids to log, and you tick the ones that are right. It can ask DDO Audit (a fan site) which raids your characters left recently, or read the list you get by typing /quest in game.");
         Section("Tags and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server or tags match. Ticked characters stay ticked while hidden.");
         Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. To get the newest Hireling, press Update Hireling at the top right; it lights up when there's a new one. It downloads, installs and restarts by itself, and your accounts and settings are kept.");
         Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a gold pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
@@ -1161,6 +1172,8 @@ sealed partial class MainForm : Form
         _closeTrayBox.Checked = _cfg.CloseToTray;
         _updatesBox.Checked = _cfg.CheckForUpdates;
         _updateRepo.Text = _cfg.UpdateRepo;
+        _raidsOnline.Checked = _cfg.FindRaidsOnline;
+        _raidsInGame.Checked = _cfg.FindRaidsInGame;
         _delay.Value = Math.Clamp(_cfg.LaunchDelaySeconds, 0, 120);
         _language.Text = _cfg.Language;
         _cycleKey.SelectedItem = HotkeyChoice.Find(_cfg.CycleHotkey);
@@ -1184,6 +1197,8 @@ sealed partial class MainForm : Form
         _cfg.CloseToTray = _closeTrayBox.Checked;
         _cfg.CheckForUpdates = _updatesBox.Checked;
         _cfg.UpdateRepo = _updateRepo.Text.Trim();
+        _cfg.FindRaidsOnline = _raidsOnline.Checked;
+        _cfg.FindRaidsInGame = _raidsInGame.Checked;
         _cfg.LaunchDelaySeconds = (int)_delay.Value;
         _cfg.Language = _language.Text.Trim() == "" ? "English" : _language.Text.Trim();
         if (_cycleKey.SelectedItem is HotkeyChoice hk) _cfg.CycleHotkey = hk.Label;

@@ -29,6 +29,10 @@ public sealed class AppConfig
     public bool CheckForUpdates { get; set; } = true;
     /// <summary>GitHub "owner/repository" to look for new versions in. Empty = use the one built into Hireling.</summary>
     public string UpdateRepo { get; set; } = "";
+    /// <summary>Let Find raids ask ddoaudit.com about your characters. Off unless you turn it on.</summary>
+    public bool FindRaidsOnline { get; set; }
+    /// <summary>Let Find raids read the /quest list from a picture of the game window. Off unless you turn it on.</summary>
+    public bool FindRaidsInGame { get; set; }
     public List<GameTimer> Timers { get; set; } = new();
     /// <summary>Timer names you've used, with their length in minutes, offered next time.</summary>
     public Dictionary<string, int> TimerPresets { get; set; } = new();
@@ -103,7 +107,7 @@ public sealed class CharacterEntry
     [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "(character select)" : Name;
 }
 
-/// <summary>A countdown you start yourself (raid timer, daily quest, etc.). Hireling never reads the game for these.</summary>
+/// <summary>A countdown you start yourself (raid timer, daily quest, etc.)..</summary>
 public sealed class GameTimer
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");

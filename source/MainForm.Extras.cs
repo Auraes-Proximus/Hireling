@@ -14,20 +14,32 @@ sealed partial class MainForm
         _timers.Columns.Add("Timer", 180);
         _timers.Columns.Add("Time left", 120);
         _timers.Columns.Add("Ends", 200);
-        _timers.EmptyText = "No timers yet.\nPress Start timer to count down a raid timer, a daily reward, or anything else.";
+        _timers.EmptyText = "No timers yet.\nPress Log raid after a raid to start everyone's timer, or Start timer for a single character.";
         _timers.EmptyGlyph = "\uE916";
         _timers.DoubleClick += (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); };
         _timers.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveTimers(); };
-        var hint = Hint("Countdowns you start yourself; Hireling never reads the game. Finished a raid? Start its timer here, or right-click the character on the Party tab. You'll get a notification when it's done.");
+        var hint = Hint("Countdowns you start yourself; Hireling never reads the game. Finished a raid? Press Log raid: it starts the timer for your whole party and adds the run to your raid history. You'll get a notification when a timer is done.");
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 4) };
-        bottom.Controls.Add(Ui.Btn("Start timer...", (_, _) => StartTimer(Highlighted()?.Id), glyph: Icons.Add));
-        bottom.Controls.Add(Ui.Btn("Restart", (_, _) => RestartTimers(), glyph: Icons.Refresh));
-        bottom.Controls.Add(Ui.Btn("Edit...", (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); }, glyph: Icons.Edit));
-        bottom.Controls.Add(Ui.Btn("Remove", (_, _) => RemoveTimers(), glyph: Icons.Delete, quiet: true));
-        bottom.Controls.Add(Ui.Btn("Clear finished", (_, _) => { _cfg.Timers.RemoveAll(t => t.Done); Save(); RefreshTimers(); }, quiet: true));
+        SetUpRaidLists();
+        var logRaid = Ui.Btn("Log raid...", (_, _) => AskLogRaid(), primary: true, glyph: Icons.Party);
+        var timerButtons = new Control[]
+        {
+            Ui.Btn("Start timer...", (_, _) => StartTimer(Highlighted()?.Id), glyph: Icons.Add),
+            Ui.Btn("Restart", (_, _) => RestartTimers(), glyph: Icons.Refresh),
+            Ui.Btn("Edit...", (_, _) => { if (SelectedTimers().FirstOrDefault() is { } t) EditTimer(t); }, glyph: Icons.Edit),
+            Ui.Btn("Remove", (_, _) => RemoveTimers(), glyph: Icons.Delete, quiet: true),
+            Ui.Btn("Clear finished", (_, _) => { _cfg.Timers.RemoveAll(t => t.Done); Save(); RefreshTimers(); }, quiet: true),
+        };
+        var copy = Ui.Btn("Copy for Discord", (_, _) => CopyForDiscord(), glyph: Icons.Copy);
+        var forget = Ui.Btn("Remove from history", (_, _) => RemoveRaids(), glyph: Icons.Delete, quiet: true);
+        bottom.Controls.Add(logRaid);
+        bottom.Controls.AddRange(timerButtons);
+        bottom.Controls.AddRange(new Control[] { copy, forget });
         var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(4, 6, 4, 6) };
-        card.Controls.Add(_timers);
+        card.Controls.AddRange(new Control[] { _timers, _unlocks, _history });
         page.Controls.Add(card);
+        page.Controls.Add(BuildTimerViews(("Timers", _timers, timerButtons), ("Next unlocks", _unlocks, new Control[] { copy }), ("Raid history", _history, new Control[] { forget })));
+        ShowTimerView(_timerViews[0].Tab);
         page.Controls.Add(hint);
         page.Controls.Add(bottom);
         Theme.StyleListView(_timers);
@@ -56,6 +68,16 @@ sealed partial class MainForm
             _timers.Items.Add(new ListViewItem(new[] { who, t.Name, left, ends }) { Tag = t, Selected = sel.Contains(t.Id) });
         }
         _timers.EndUpdate();
+        RefreshUnlocks(); RefreshHistory();
+    }
+
+    /// <summary>Starts a countdown. Starting the same timer again for a character replaces the old one.</summary>
+    GameTimer PutTimer(string characterId, string name, int minutes, DateTime fromUtc)
+    {
+        var t = new GameTimer { CharacterId = characterId, Name = name, Minutes = minutes, EndsUtc = fromUtc.AddMinutes(minutes) };
+        _cfg.Timers.RemoveAll(x => x.CharacterId == t.CharacterId && x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase));
+        _cfg.Timers.Add(t);
+        return t;
     }
 
     void StartTimer(string? characterId)
@@ -63,10 +85,7 @@ sealed partial class MainForm
         if (_cfg.Characters.Count == 0) { Log("Add a character on the Party tab first."); return; }
         using var d = new TimerDialog(_cfg, characterId);
         if (d.ShowDialog(this) != DialogResult.OK) return;
-        var t = new GameTimer { CharacterId = d.CharacterId, Name = d.TimerName, Minutes = d.Minutes, EndsUtc = DateTime.UtcNow.AddMinutes(d.Minutes) };
-        // Starting the same timer again for a character replaces the old one.
-        _cfg.Timers.RemoveAll(x => x.CharacterId == t.CharacterId && x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase));
-        _cfg.Timers.Add(t);
+        var t = PutTimer(d.CharacterId, d.TimerName, d.Minutes, DateTime.UtcNow);
         RememberPreset(d.TimerName, d.Minutes);
         Save(); RefreshTimers(); RefreshInGame();
         Log($"Timer started: {_cfg.FindCharacter(t.CharacterId)?.DisplayName} - {t.Name}, ready {t.EndsUtc.ToLocalTime():ddd h:mm tt}.");
@@ -169,6 +188,19 @@ sealed partial class MainForm
         }
         if (parties.DropDown is ToolStripDropDownMenu dd) { dd.BackColor = Theme.Surface; dd.Renderer = menu.Renderer; }
         menu.Items.Add(parties);
+        var setups = new ToolStripMenuItem("Window setup") { ForeColor = Theme.Text };
+        foreach (var p in _cfg.Profiles)
+        {
+            var name = p.Name;
+            var i = Item(name, () => SwitchSetup(name));
+            i.Checked = name == _cfg.ActiveProfile;
+            setups.DropDownItems.Add(i);
+        }
+        setups.DropDownItems.Add(new ToolStripSeparator());
+        setups.DropDownItems.Add(Item("Move open games to their spots", async () => await ApplySpotsAsync(), _cfg.LiveClients().Count > 0));
+        if (setups.DropDown is ToolStripDropDownMenu sd) { sd.BackColor = Theme.Surface; sd.Renderer = menu.Renderer; }
+        menu.Items.Add(setups);
+        menu.Items.Add(Item("Log raid...", () => { RestoreFromTray(); AskLogRaid(); }, _cfg.Characters.Count > 0));
         menu.Items.Add(Item("Close all games", CloseAll));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripLabel(_light.Label) { ForeColor = Theme.Muted });

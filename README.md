@@ -16,7 +16,11 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **UI Layouts tab:** pick one of your saved DDO UI layouts, a screen or window size, how many hotbars and how to arrange them; the preview shows the result. *Save to DDO* writes it into your DDO layouts folder and copies `/ui layout load <name>` so you can paste it in game. Import/Export share layouts with friends.
 - **New, edit and delete layouts:** *New layout...* asks how many hotbars (up to 21) and chat windows (up to 8), then opens the **ghost view**: a see-through copy of the layout over your game (or a screenshot) where you drag, resize, line up and snap everything, then save it to DDO. Deleting asks first and goes to the Recycle Bin; editing keeps a `.layout.bak`.
 - **Timers tab:** pick a raid (type part of its name to jump to it) and Hireling counts down the 2 day 18 hour raid lockout per character, with a pop-up when it's done.
-- **Tags and filter:** tag characters (e.g. "raid", "farm") and filter the Party list by name, tag, account or server.
+- **Log raid:** after a raid, one press (Timers tab, tray menu, or a key you choose in Settings) starts the timer for everyone who was there and adds the run to your raid history. *Next unlocks* shows who can raid now and who comes off timer when; *Copy for Discord* turns that into a message with times in each reader's own time zone.
+- **Tags, notes and filter:** tag characters (e.g. "raid", "farm"), keep notes on each, and filter the Party list by name, tag, note, account or server. The arrow buttons change the order.
+- **Window setups:** keep several window arrangements (e.g. two monitors, laptop), switch between them under the Party list or from the tray, and move games that are already open.
+- **Login hiccups:** if DDO's servers time out or answer with an error, Hireling tries again up to three times (after 2, 5 and 10 seconds). A wrong password is never retried.
+- **Backups:** the last 10 copies of your settings are kept automatically, and the newest is offered if the settings file is ever damaged. Settings > Your data also has export (without passwords by default), import and restore.
 - **Bonus days:** a pill in the header shows when a DDO bonus event (from the official launcher news feed) is running and until when.
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
 - **Update Hireling** (button at the top right): gets the newest version from this GitHub page, checks it, installs it and restarts, keeping your settings. Hireling also looks by itself when it starts and lights the button up when there's a new version; you can turn that off under Settings > Tray and updates.
@@ -47,7 +51,8 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - Window modes work through a per-character copy of your normal `UserPreferences.ini` (`Documents\Dungeons and Dragons Online\UserPreferences-<Name>.ini`) with only the window settings changed, so graphics, keymaps and UI layouts stay shared.
 - Updating: close all game windows first. If DDO is under Program Files, Windows asks for administrator permission. The patcher is 32-bit, so Hireling runs it through a tiny helper (`ptchrun.exe`, source in `source/ptchrun.c`) unpacked into `%LOCALAPPDATA%\Hireling`.
 - "Seconds between launches" (default 8) spaces logins so the login server doesn't throttle you.
-- Settings live in `%APPDATA%\Hireling\config.json` (moved automatically from the old `DDOLauncher` folder). Put a `config.json` next to the exe for portable mode.
+- Settings live in `%APPDATA%\Hireling\config.json` (moved automatically from the old `DDOLauncher` folder). Put a `config.json` next to the exe for portable mode. Backups are in the `backups` folder beside it and the raid history in `raid-log.json`.
+- An exported file contains login names and notes even without passwords. Importing one never changes where Hireling gets its own updates, and ignores folders that are not on your PC.
 
 ## Security: where your password goes
 

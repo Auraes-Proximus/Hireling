@@ -6,7 +6,13 @@ using System.Xml.Linq;
 
 namespace DDOLauncher;
 
-public sealed class LauncherException(string message) : Exception(message);
+/// <param name="transient">True for a passing server or network problem that may work a few seconds later. Never true for a refused login.</param>
+/// <param name="retryAfter">How long the server asked us to wait, if it said.</param>
+public sealed class LauncherException(string message, bool transient = false, TimeSpan? retryAfter = null) : Exception(message)
+{
+    public bool Transient { get; } = transient;
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
 
 /// <summary>Values from the game folder's ddo.launcherconfig (or TurbineLauncher.exe.config).</summary>
 public sealed record LocalLauncherConfig(string DataCenterServiceUrl, string GameName, Dictionary<string, string> Settings)
@@ -115,8 +121,9 @@ public static class Gls
         var text = await resp.Content.ReadAsStringAsync(ct);
         XDocument doc;
         try { doc = XDocument.Parse(text); }
-        catch { throw new LauncherException($"{action}: server returned HTTP {(int)resp.StatusCode} with no usable reply. Servers may be down."); }
+        catch { throw new LauncherException($"{action}: server returned HTTP {(int)resp.StatusCode} with no usable reply. Servers may be down.", Retry.IsTransient(resp.StatusCode), RetryAfter(resp)); }
 
+        // DDO answers a wrong password with HTTP 500 and a "Fault", so a Fault is always a real answer, never a hiccup.
         var fault = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Fault");
         if (fault != null)
         {
@@ -124,9 +131,12 @@ public static class Gls
             throw new SoapFaultException(action, msg);
         }
         if (!resp.IsSuccessStatusCode)
-            throw new LauncherException($"{action}: HTTP {(int)resp.StatusCode}");
+            throw new LauncherException($"{action}: HTTP {(int)resp.StatusCode}", Retry.IsTransient(resp.StatusCode), RetryAfter(resp));
         return doc;
     }
+
+    static TimeSpan? RetryAfter(HttpResponseMessage resp) =>
+        resp.Headers.RetryAfter is { } r ? r.Delta ?? r.Date - DateTimeOffset.UtcNow : null;
 
     public static async Task<DatacenterInfo> GetDatacenterAsync(LocalLauncherConfig local, CancellationToken ct)
     {
@@ -198,7 +208,7 @@ public static class Gls
 
     public static async Task<WorldStatus> GetWorldStatusAsync(WorldInfo world, string datacenterServiceUrl, CancellationToken ct)
     {
-        var status = await TryStatusAsync(world.StatusServerUrl, ct);
+        var (status, hiccup) = await StatusAsync(world.StatusServerUrl, ct);
         if (status == null)
         {
             // Some worlds list a status URL with a bare IP that doesn't answer; retry on the GLS host.
@@ -211,11 +221,11 @@ public static class Gls
                 var i = prefix.IndexOf("/service.asmx", StringComparison.OrdinalIgnoreCase);
                 if (i >= 0) prefix = prefix[..i];
                 var fixedUrl = new UriBuilder(su) { Host = gu.Host, Port = -1, Path = prefix + "/StatusServer.aspx" }.Uri.ToString();
-                status = await TryStatusAsync(fixedUrl, ct);
+                (status, hiccup) = await StatusAsync(fixedUrl, ct);
             }
         }
         if (status == null)
-            throw new LauncherException($"Server '{world.Name}' is unavailable right now.");
+            throw new LauncherException($"Server '{world.Name}' is unavailable right now.", hiccup);
 
         var login = (Xml.Child(status.Root!, "loginservers") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         var queue = (Xml.Child(status.Root!, "queueurls") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
@@ -244,17 +254,20 @@ public static class Gls
         return new WorldHealth(world.Name, full || queue > 0 ? WorldState.Busy : WorldState.Up, queue);
     }
 
-    static async Task<XDocument?> TryStatusAsync(string url, CancellationToken ct)
+    static async Task<XDocument?> TryStatusAsync(string url, CancellationToken ct) => (await StatusAsync(url, ct)).Doc;
+
+    /// <summary>A world's status page, or null; Hiccup says whether it's worth asking again (a server that's simply down isn't).</summary>
+    static async Task<(XDocument? Doc, bool Hiccup)> StatusAsync(string url, CancellationToken ct)
     {
         try
         {
             using var resp = await Http.GetAsync(Secure(url), ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode) return (null, Retry.IsTransient(resp.StatusCode));
             var text = await resp.Content.ReadAsStringAsync(ct);
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            return XDocument.Parse(text);
+            if (string.IsNullOrWhiteSpace(text)) return (null, false);
+            return (XDocument.Parse(text), false);
         }
-        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { return (null, Retry.IsTransient(ex, ct)); }
     }
 
     /// <summary>Joins the world login queue once. Returns (myNumber, nowServing).</summary>
@@ -279,13 +292,13 @@ public static class Gls
         var text = await resp.Content.ReadAsStringAsync(ct);
         XDocument doc;
         try { doc = XDocument.Parse(text); }
-        catch { throw new LauncherException($"World queue: unexpected reply (HTTP {(int)resp.StatusCode})."); }
+        catch { throw new LauncherException($"World queue: unexpected reply (HTTP {(int)resp.StatusCode}).", Retry.IsTransient(resp.StatusCode), RetryAfter(resp)); }
 
         var hr = ParseHex(Xml.Find(doc, "HResult") ?? "0");
         if ((hr >> 31 & 1) == 1)
             throw new LauncherException(hr == 0x80004005
                 ? "Couldn't join the world login queue. Try again in a minute (servers may be down, or too many logins in a row)."
-                : $"World queue error 0x{hr:X8}.");
+                : $"World queue error 0x{hr:X8}.", transient: hr == 0x80004005);
         return (ParseHex(Xml.Find(doc, "QueueNumber") ?? "0"), ParseHex(Xml.Find(doc, "NowServingNumber") ?? "0"));
     }
 

@@ -95,6 +95,19 @@ static class WindowTools
         SetWindowPos(h, IntPtr.Zero, target.X - l, target.Y - t, target.Width + l + r, target.Height + t + b, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> MovedSince = new();
+
+    /// <summary>Moves a running game's window right away. False if it has no window yet or it wouldn't move.</summary>
+    public static bool MoveNow(int pid, Rectangle target)
+    {
+        var h = FindGameWindow(pid);
+        if (h == IntPtr.Zero) return false;
+        MovedSince[pid] = true;
+        MoveVisible(h, target);
+        var now = VisibleBounds(h);
+        return Math.Abs(now.X - target.X) <= 3 && Math.Abs(now.Y - target.Y) <= 3;
+    }
+
     /// <summary>
     /// Watches a freshly started client: renames its window (the client makes a throwaway window
     /// first, then the real one) and, if asked, moves it into place until it stays put.
@@ -102,6 +115,7 @@ static class WindowTools
     public static void Watch(Process proc, string? title, Rectangle? target, Action<string>? log = null)
     {
         var pid = proc.Id;
+        MovedSince.TryRemove(pid, out _);   // Windows reuses process numbers
         var thread = new Thread(() =>
         {
             var start = DateTime.UtcNow;
@@ -119,6 +133,7 @@ static class WindowTools
                         GetWindowText(h, sb, sb.Capacity);
                         if (sb.ToString() != title) SetWindowText(h, title);
                     }
+                    if (MovedSince.ContainsKey(pid)) placed = true;   // moved somewhere else on purpose; don't pull it back
                     if (!placed && target is { } t)
                     {
                         var now = VisibleBounds(h);

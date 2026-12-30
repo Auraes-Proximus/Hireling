@@ -32,6 +32,9 @@ Describes everything Hireling remembers: accounts, characters, parties, settings
 
 **Passwords** are scrambled with **DPAPI**, a Windows feature that locks data to your Windows login. Another person, or another PC, can't unscramble them, even with a copy of the file. That's the `Secret` part of this file.
 
+### ConfigBackup.cs: backups, export and import
+Before Hireling replaces your settings file it keeps a copy in the `backups` folder: at most one every four hours of use, plus one before every import, and only the newest 10. If the settings file is ever damaged, Hireling offers the newest good copy when it starts. Export writes your settings to a file, with the passwords blanked unless you ask to keep them. Import checks that the file really is Hireling settings, then replaces yours, but keeps passwords you already had, your own update address and folders that only make sense on your PC.
+
 ### Gls.cs: talking to DDO's servers
 "GLS" is the name of DDO's login system. This file holds the exact messages the official launcher sends: get the server list, log in, check a server's status, take a number in the login queue.
 
@@ -40,13 +43,19 @@ Safety rule in this file: your password and login ticket are only ever sent to a
 ### Launcher.cs: starting a character
 Runs the five steps from "The big picture". It also:
 - refuses to log in an account that's already in the game, since DDO would kick the first one off;
-- makes a copy of your game settings for each character (`UserPreferences-Name.ini`), so one character can be windowed and another full-screen.
+- makes a copy of your game settings for each character (`UserPreferences-Name.ini`), so one character can be windowed and another full-screen. Characters that share a name each get a bit of their own ID in the file name.
+
+### Retry.cs: when DDO's servers hiccup
+Decides whether a failed login step is worth trying again. Timeouts, dropped connections and "server busy" answers are, up to three times with a wait of 2, 5 and 10 seconds. A refused login (such as a wrong password) never is, and neither is anything Hireling doesn't recognise. If one character uses up all the tries, the rest of the party gets one try each.
 
 ### WindowTools.cs: finding and moving game windows
 Uses Windows' own window functions to find the game window (Windows calls its type "Turbine Device Class"), rename it and move it. It also finds where DDO is installed and asks all game windows to close.
 
 ### Placement.cs: window spots
 Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor.
+
+### Profiles.cs: window setups
+Keeps several named sets of window spots. The one you're using is stored on the characters themselves; switching puts those away and brings out the others.
 
 ### Hotkeys.cs: Ctrl+Tab window switching
 Watches which window is in front. While a DDO window is in front, it asks Windows to tell Hireling whenever Ctrl+Tab (or the key you chose) is pressed; as soon as another program is in front it lets the key go again, so your browser's Ctrl+Tab still works. When that happens it brings the next game window to the front, in Party list order.
@@ -85,6 +94,12 @@ Checks the latest release on GitHub for a newer Hireling.exe and downloads it. B
 
 ### MainForm.Extras.cs: timers, tray icon, updates
 The Timers tab (countdowns you start yourself), the system tray icon and its menu, and the "new version" check.
+
+### RaidLog.cs and MainForm.Raids.cs: the raid log
+RaidLog holds the raid history (`raid-log.json`, next to your settings), works out who is off timer when, writes the Discord text, and has the small "Log raid" window. MainForm.Raids shows it all on the Timers tab. It only knows what you log; it doesn't read the game.
+
+### MainForm.Setups.cs: window setups and settings files
+The window setup picker under the Party list, and the export, import and restore buttons in Settings.
 
 ### BonusFeed.cs and BonusPill.cs: bonus days
 BonusFeed reads DDO's official launcher news feed (its address comes from DDO's own launcher settings, "URL.NewsFeed") and picks out bonus posts and their dates. A date with no time counts to the end of that day, US Eastern. BonusPill is the gold pill next to the server lights and its details pop-up.

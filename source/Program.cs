@@ -53,10 +53,37 @@ static class Program
         try { cfg = ConfigStore.Load(); }
         catch (Exception ex)
         {
-            MessageBox.Show($"Couldn't read {ConfigStore.ConfigPath}:\n{ex.Message}", "Hireling", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            if (Recover(ex) is not { } saved) return;
+            cfg = saved;
         }
+        ConfigBackup.Before(ConfigStore.ConfigPath, TimeSpan.FromMinutes(30));
         Application.Run(new MainForm(cfg, StartupOptions.Parse(args)));
+    }
+
+    /// <summary>The settings file can't be read: offer the newest backup. The damaged file is kept.</summary>
+    static AppConfig? Recover(Exception ex)
+    {
+        var path = ConfigStore.ConfigPath;
+        // Only damage is worth replacing; a locked file or a permission problem is not.
+        var good = ex is System.Text.Json.JsonException ? ConfigBackup.NewestGood() : null;
+        if (good is not { } g)
+        {
+            MessageBox.Show($"Couldn't read {path}:\n{ex.Message}", "Hireling", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return null;
+        }
+        if (MessageBox.Show($"Hireling's settings file is damaged and can't be read.\n\nUse the backup from {File.GetLastWriteTime(g.Path):dddd, MMMM d, h:mm tt} ({g.Config.Accounts.Count} accounts, {g.Config.Characters.Count} characters)? " +
+                "The damaged file is kept next to it.", "Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return null;
+        try
+        {
+            File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, $"config-damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json"));
+            ConfigStore.Save(g.Config);
+            return g.Config;
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show($"Couldn't put the backup in place:\n{e.Message}\n\nThe backup is {g.Path}", "Hireling", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return null;
+        }
     }
 }
 

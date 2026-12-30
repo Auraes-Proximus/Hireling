@@ -280,7 +280,8 @@ public static class ConfigStore
         NoNullText(cfg);
         cfg.Timers = Clean(cfg.Timers); cfg.Accounts = Clean(cfg.Accounts); cfg.Characters = Clean(cfg.Characters);
         cfg.Groups = Clean(cfg.Groups); cfg.Running = Clean(cfg.Running); cfg.Profiles = Clean(cfg.Profiles);
-        cfg.TimerPresets ??= new();
+        cfg.TimerPresets = (cfg.TimerPresets ?? new()).Where(p => p.Value >= 0).ToDictionary(p => p.Key, p => p.Value);
+        cfg.LaunchDelaySeconds = Math.Clamp(cfg.LaunchDelaySeconds, 0, 120);   // the same limits as in Settings
         foreach (var c in cfg.Characters) c.Tags = (c.Tags ?? new()).Where(t => t != null).ToList();
         foreach (var g in cfg.Groups) g.CharacterIds = (g.CharacterIds ?? new()).Where(i => i != null).ToList();
         foreach (var p in cfg.Profiles)

@@ -37,6 +37,7 @@ static class DdoAudit
         { "Tempest's Spine", "Artificer Workshops", "Research Facility", "The Subterrane - East", "The Subterrane - Central", "The Subterrane - North", "Kundarak", "Phiarlan" };
 
     static Dictionary<long, Quest>? _raids;
+    static DateTime _raidsRead;
 
     public static async Task<(List<AuditRaid> Found, List<string> Problems)> FindAsync(IEnumerable<CharacterEntry> characters, string defaultServer, CancellationToken ct)
     {
@@ -63,7 +64,12 @@ static class DdoAudit
         }
         if (known.Count == 0) return (new(), problems);
 
-        _raids ??= Raids(await GetAsync<List<Quest>>("quests", ct));
+        // Hireling can sit in the tray for days, so the list of raids is fetched again after a day.
+        if (_raids == null || DateTime.UtcNow - _raidsRead > TimeSpan.FromDays(1))
+        {
+            _raids = Raids(await GetAsync<List<Quest>>("quests", ct));
+            _raidsRead = DateTime.UtcNow;
+        }
         var activity = new List<Activity>();
         foreach (var ids in known.Keys.Chunk(PerRequest))
             activity.AddRange(await GetAsync<List<Activity>>("activity/raids?character_ids=" + string.Join(",", ids), ct));

@@ -65,8 +65,11 @@ static class QuestListReader
         foreach (var t in a.Concat(b).GroupBy(t => t.Raid, StringComparer.OrdinalIgnoreCase))
         {
             var best = t.OrderByDescending(x => x.Sure).First();
-            both.Add(t.Any(x => x.Left != best.Left && x.Sure == best.Sure) ? best with { Sure = false } : best);
+            both.Add(t.Any(x => !Agrees(x, best)) ? best with { Sure = false } : best);
         }
+        // A reading that only missed the seconds at the end still backs up the rest.
+        static bool Agrees(QuestTimer x, QuestTimer best) =>
+            x.Left == best.Left || !x.Sure && x.Left.Seconds == 0 && best.Left > x.Left && best.Left - x.Left < TimeSpan.FromMinutes(1);
         // Names that aren't raids are mostly the same line misread, so drop them if something with that time was read properly.
         return both.Where(t => RaidNames.Match(t.Raid) != null || !both.Any(o => o != t && RaidNames.Match(o.Raid) != null && o.Left.Minutes == t.Left.Minutes)).ToList();
     }
@@ -147,12 +150,15 @@ static class QuestListReader
             {
                 bool sure = true, bad = false;
                 int d = 0, h = 0, min = 0, s = 0;
+                var units = "";
                 foreach (Match part in Part.Matches(m.Groups["time"].Value))
                 {
                     var raw = part.Groups["n"].Value;
                     if (raw.Any(c => c is not (>= '0' and <= '9' or 'O' or 'o' or 'I' or 'i' or 'l' or 'L' or '|'))) sure = false;   // O and I can only be 0 and 1
                     int n = int.Parse(string.Concat(raw.Select(Digit)));
-                    switch (char.ToLowerInvariant(part.Groups["unit"].Value[0]))
+                    char unit = char.ToLowerInvariant(part.Groups["unit"].Value[0]);
+                    units += unit;
+                    switch (unit)
                     {
                         case 'd': d = n; bad |= n > 7; break;
                         case 'h': h = n; bad |= n > 23; break;
@@ -162,15 +168,25 @@ static class QuestListReader
                 }
                 var left = new TimeSpan(d, h, min, s);
                 // The game goes down to the second, so without seconds the end of the line was missed.
-                if (!Regex.IsMatch(m.Groups["time"].Value, "second", RegexOptions.IgnoreCase)) sure = false;
+                // A unit that's there twice, out of order or missing in the middle was misread too.
+                if (!"dhms".EndsWith(units) || units == "") sure = false;
                 if (bad || left <= TimeSpan.Zero) continue;
                 // Every raid locks for 2 days 18 hours, so a longer time was misread.
                 if (left > RaidNames.Lockout) sure = false;
                 var name = m.Groups["name"].Value.Trim(' ', '\'', '"', '-', ',', '_');
                 var known = RaidNames.Match(name);
                 if (known == null) sure = false;
-                // Typed /quest more than once? The lowest one is the newest.
-                found[known ?? name] = new QuestTimer(known ?? name, left, sure);
+                var timer = new QuestTimer(known ?? name, left, sure);
+                // Typed /quest more than once? The time only goes down, so the lowest one is the newest. A clean reading beats an unsure one.
+                if (found.TryGetValue(timer.Raid, out var other))
+                {
+                    bool keepOther = other.Sure != timer.Sure ? other.Sure : other.Left < timer.Left;
+                    // Far apart, one of them was misread, or the raid was done again in between.
+                    bool farApart = (other.Left - timer.Left).Duration() > TimeSpan.FromHours(1);
+                    if (keepOther) timer = other;
+                    if (farApart) timer = timer with { Sure = false };
+                }
+                found[timer.Raid] = timer;
             }
         return found.Values.ToList();
     }

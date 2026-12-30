@@ -361,7 +361,7 @@ sealed class TimerDialog : Form
         "Legendary Vision of Destruction", "Old Baba's Hut", "Plane of Night", "Project Nemesis", "Relentless",
         "Riding the Storm Out", "Skeletons in the Closet", "Temple of the Deathwyrm", "Terror of the Demon Lords",
         "The Chronoscope", "The Chronoscope (Legendary)", "The Codex and the Shroud", "The Curse of Strahd",
-        "The Dryad and the Demigod", "The Fall of Truth", "The Lord of Blades", "The Mark of Death", "The Master Artificer",
+        "The Dryad and the Demigod", "The Fall of Truth", "The Legendary Shroud", "The Lord of Blades", "The Mark of Death", "The Master Artificer",
         "The Reaver's Fate", "The Shroud", "The Titan Awakes", "The Twilight Forge", "The Vault of Night",
         "Threats Old and New", "Too Hot to Handle", "Tower of Despair", "Zawabi's Revenge",
     };

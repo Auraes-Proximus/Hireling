@@ -82,6 +82,6 @@ sealed partial class MainForm
             _cfg.Timers.RemoveAll(Mine);
             PutTimer(f.Character.Id, f.Raid, (int)RaidNames.Lockout.TotalMinutes, f.FinishedUtc);
         }
-        if (fresh.Count < run.Count) Log($"Timer corrected from the game: {run[0].Raid}.");
+        if (run.Except(fresh).Any(f => f.FromGame)) Log($"Timer corrected from the game: {run[0].Raid}.");
     }
 }

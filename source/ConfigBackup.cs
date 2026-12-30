@@ -118,6 +118,11 @@ static class ConfigBackup
         // A shared file must not be able to choose where Hireling's own updates come from.
         if (from.UpdateRepo != live.UpdateRepo) { from.UpdateRepo = live.UpdateRepo; notes.Add("Kept your own \"Get updates from\" setting."); }
         from.SeenNotice = live.SeenNotice;
+        // Finding raids is something each person turns on for themselves.
+        if (from.FindRaidsOnline && !live.FindRaidsOnline || from.FindRaidsInGame && !live.FindRaidsInGame)
+            notes.Add("Finding raids stays as you had it. You can turn it on under Settings > Finding raids.");
+        from.FindRaidsOnline = live.FindRaidsOnline;
+        from.FindRaidsInGame = live.FindRaidsInGame;
 
         // Folders from another PC: keep the ones that work here.
         var known = live.Characters.SelectMany(c => new[] { c.GameDirectory, c.PrefsFile }).Append(live.GameDirectory).Append(live.LamanniaDirectory)
@@ -129,20 +134,32 @@ static class ConfigBackup
             from.GameDirectory = live.GameDirectory;
         }
         if (!Usable(from.LamanniaDirectory)) from.LamanniaDirectory = live.LamanniaDirectory;
-        int dropped = 0;
+        int dropped = 0, prefs = 0;
         foreach (var c in from.Characters)
         {
             if (!Usable(c.GameDirectory)) { c.GameDirectory = ""; dropped++; }
-            if (c.PrefsFile != "" && !known.Contains(c.PrefsFile))
-            {
-                var full = Environment.ExpandEnvironmentVariables(c.PrefsFile);
-                if (!OnThisPc(full) || !full.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(Path.GetDirectoryName(full))) { c.PrefsFile = ""; dropped++; }
-            }
+            if (c.PrefsFile != "" && !known.Contains(c.PrefsFile) && !SafePrefs(c.PrefsFile)) { c.PrefsFile = ""; prefs++; }
         }
-        if (dropped > 0) notes.Add($"Cleared {dropped} character folder or preferences setting(s) that don't exist on this PC.");
+        if (dropped > 0) notes.Add($"Cleared {dropped} character game folder(s) that don't exist on this PC.");
+        if (prefs > 0) notes.Add($"Cleared {prefs} character preferences file(s): they have to be .ini files in a folder inside your Documents. You can pick them again under Edit character.");
 
         foreach (var p in typeof(AppConfig).GetProperties().Where(p => p.CanWrite)) p.SetValue(live, p.GetValue(from));
         return new Report(kept, missing, notes);
+    }
+
+    /// <summary>Launching a character can write to its preferences file, so an imported one may only be an .ini file inside Documents, where DDO keeps its own.</summary>
+    internal static bool SafePrefs(string path)
+    {
+        try
+        {
+            var typed = Environment.ExpandEnvironmentVariables(path.Trim());
+            if (!OnThisPc(typed)) return false;
+            var full = Path.GetFullPath(typed);   // works out any ".." first
+            var documents = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)).TrimEnd('\\') + "\\";
+            return full.StartsWith(documents, StringComparison.OrdinalIgnoreCase) && full.EndsWith(".ini", StringComparison.OrdinalIgnoreCase)
+                && full.IndexOf(':', 2) < 0 && Directory.Exists(Path.GetDirectoryName(full));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; }
     }
 
     /// <summary>A plain drive path like C:\Games. Network paths are out: just checking one can send your Windows login name to that server.</summary>

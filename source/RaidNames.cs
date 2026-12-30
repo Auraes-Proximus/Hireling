@@ -6,7 +6,7 @@ static class RaidNames
     /// <summary>2 days 18 hours (DDO wiki, "Raid timer", Dec 2026).</summary>
     public static readonly TimeSpan Lockout = TimeSpan.FromHours(66);
 
-    static readonly string[] All = TimerDialog.Raids.Append("The Legendary Shroud").ToArray();
+    static readonly string[] All = TimerDialog.Raids;
 
     public static string? Match(string name)
     {

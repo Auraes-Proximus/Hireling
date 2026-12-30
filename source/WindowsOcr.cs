@@ -14,6 +14,7 @@ readonly record struct OcrWord(string Text, RectangleF Box);
 static unsafe class WindowsOcr
 {
     [DllImport("combase.dll")] static extern int RoInitialize(int type);
+    [DllImport("combase.dll")] static extern void RoUninitialize();
     [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr name, in Guid iid, out IntPtr factory);
     [DllImport("combase.dll", CharSet = CharSet.Unicode)] static extern int WindowsCreateString(string s, int length, out IntPtr h);
     [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr h);
@@ -28,7 +29,8 @@ static unsafe class WindowsOcr
     /// <summary>The words in each line, top to bottom. Call it off the window's thread; it takes a moment.</summary>
     public static List<List<OcrWord>> Read(Bitmap picture, CancellationToken ct)
     {
-        RoInitialize(1 /* multithreaded; "already done" is fine */);
+        // Every successful call needs a matching RoUninitialize, also when it says "already done" (1).
+        bool started = RoInitialize(1 /* multithreaded */) >= 0;
         var held = new Stack<IntPtr>();
         IntPtr Hold(IntPtr p) { if (p != IntPtr.Zero) held.Push(p); return p; }
         try
@@ -61,23 +63,28 @@ static unsafe class WindowsOcr
             }
             return lines;
         }
-        finally { while (held.TryPop(out var p)) Marshal.Release(p); }
+        finally
+        {
+            while (held.TryPop(out var p)) Marshal.Release(p);
+            if (started) RoUninitialize();
+        }
     }
 
     static IntPtr ToSoftwareBitmap(Bitmap picture)
     {
         int w = picture.Width, h = picture.Height;
-        var bytes = new byte[w * h * 4];
-        var data = picture.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try { for (int y = 0; y < h; y++) Marshal.Copy(data.Scan0 + y * data.Stride, bytes, y * w * 4, w * 4); }
-        finally { picture.UnlockBits(data); }
-
         IntPtr buffers = Factory("Windows.Security.Cryptography.CryptographicBuffer", CryptographicBufferStatics), bitmaps = IntPtr.Zero, buffer = IntPtr.Zero, bitmap;
         try
         {
             bitmaps = Factory("Windows.Graphics.Imaging.SoftwareBitmap", SoftwareBitmapStatics);
-            fixed (byte* b = bytes)
-                Check(((delegate* unmanaged<IntPtr, uint, byte*, IntPtr*, int>)Slot(buffers, 9 /* CreateFromByteArray */))(buffers, (uint)bytes.Length, b, &buffer));
+            // Windows copies straight from the picture. With 4 bytes per pixel its rows have no gaps between them.
+            var data = picture.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                if (data.Stride != w * 4) throw new InvalidOperationException("Windows couldn't read the picture.");
+                Check(((delegate* unmanaged<IntPtr, uint, byte*, IntPtr*, int>)Slot(buffers, 9 /* CreateFromByteArray */))(buffers, (uint)(w * h * 4), (byte*)data.Scan0, &buffer));
+            }
+            finally { picture.UnlockBits(data); }
             Check(((delegate* unmanaged<IntPtr, IntPtr, int, int, int, IntPtr*, int>)Slot(bitmaps, 9 /* CreateCopyFromBuffer */))(bitmaps, buffer, Bgra8, w, h, &bitmap));
             return bitmap;
         }
@@ -106,7 +113,11 @@ static unsafe class WindowsOcr
                     Check(error);
                     throw new InvalidOperationException("Windows couldn't read the picture.");
                 }
-                ct.ThrowIfCancellationRequested();
+                if (ct.IsCancellationRequested)
+                {
+                    _ = ((delegate* unmanaged<IntPtr, int>)Slot(info, 9 /* Cancel */))(info);
+                    ct.ThrowIfCancellationRequested();
+                }
                 Thread.Sleep(15);
             }
         }

@@ -75,7 +75,8 @@ static class Program
                 "The damaged file is kept next to it.", "Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return null;
         try
         {
-            File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, $"config-damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json"));
+            // Copied, not moved: with no config.json next to the exe, portable mode would switch to the AppData settings.
+            File.Copy(path, Path.Combine(Path.GetDirectoryName(path)!, $"config-damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json"));
             ConfigStore.Save(g.Config);
             return g.Config;
         }

@@ -177,6 +177,7 @@ sealed class CharacterDialog : Form
         (DisplayMode.FullScreenWindowed, "Fullscreen windowed (borderless)"),
         (DisplayMode.FullScreen, "Fullscreen"),
     };
+    readonly TextBox _notes = new() { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, PlaceholderText = "optional: role, build, crafting, anything" };
     readonly Label _err = new() { AutoSize = true };
     readonly CharacterEntry _ch;
 
@@ -197,6 +198,8 @@ sealed class CharacterDialog : Form
         Row("Account", _account);
         Row("Server", _server);
         Row("Tags", _tags);
+        var notes = Card.Field(_notes); notes.Height = 74;
+        Row("Notes", notes);
         Row("Window title", _title);
         Row("Window mode", _mode);
         Row("Window size", _size);
@@ -260,6 +263,7 @@ sealed class CharacterDialog : Form
         _spot.SelectedIndexChanged += (_, _) => Sync();
         _monitor.SelectedIndexChanged += (_, _) => Sync();
         Sync();
+        _notes.Text = ch.Notes.ReplaceLineEndings();
         _name.Text = ch.Name; _tags.Text = string.Join(", ", ch.Tags); _title.Text = ch.WindowTitle; _prefs.Text = ch.PrefsFile; _dir.Text = ch.GameDirectory;
         Controls.Add(g);
         Controls.Add(Ui.OkCancel(this, Save));
@@ -282,6 +286,7 @@ sealed class CharacterDialog : Form
         _ch.WindowTitle = _title.Text.Trim();
         _ch.PrefsFile = _prefs.Text.Trim();
         _ch.GameDirectory = _dir.Text.Trim();
+        _ch.Notes = _notes.Text.Trim();
         _ch.Tags = _tags.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return true;
@@ -300,6 +305,26 @@ sealed class TextPrompt : Form
         _box.Text = initial;
         Controls.Add(g);
         Controls.Add(Ui.OkCancel(this, () => Value != ""));
+    }
+}
+
+/// <summary>Asks whether saved passwords go into an export. Leaving them out is the default.</summary>
+sealed class ExportDialog : Form
+{
+    readonly DarkCheckBox _strip = new() { Text = "Leave out saved passwords (recommended)", Checked = true };
+    public bool WithoutPasswords => _strip.Checked;
+
+    public ExportDialog()
+    {
+        Ui.SetupDialog(this, "Export settings", 480);
+        var g = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12) };
+        Label Text(string s) => new() { Text = s, AutoSize = true, MaximumSize = new Size(440, 0), Tag = "muted", Margin = new Padding(3, 2, 3, 8) };
+        g.Controls.Add(Text("Saves your accounts, characters, notes, parties, window setups, timers and settings to a file. The raid history isn't included."));
+        g.Controls.Add(_strip);
+        g.Controls.Add(Text("Login names and character notes are always in the file, so only share it with people you trust. Passwords, if you include them, stay encrypted and only work on this PC with your Windows login."));
+        Controls.Add(g);
+        Controls.Add(Ui.OkCancel(this, () => true));
+        if (AcceptButton is RoundButton ok) ok.Text = "Export...";
     }
 }
 
@@ -325,7 +350,7 @@ sealed class TimerDialog : Form
     };
 
     /// <summary>Every raid locks you out for 2 days 18 hours after you take the end reward (DDO wiki, "Raid", Dec 2026).</summary>
-    const int RaidLockout = (2 * 24 + 18) * 60;
+    internal const int RaidLockout = (2 * 24 + 18) * 60;
 
     /// <summary>All raids listed on the DDO wiki "Raid" page, Dec 2026. Heroic Tempest's Spine is left out: it has no timer.</summary>
     internal static readonly string[] Raids =
@@ -340,6 +365,9 @@ sealed class TimerDialog : Form
         "The Reaver's Fate", "The Shroud", "The Titan Awakes", "The Twilight Forge", "The Vault of Night",
         "Threats Old and New", "Too Hot to Handle", "Tower of Despair", "Zawabi's Revenge",
     };
+
+    /// <summary>Every raid A to Z (ignoring "The").</summary>
+    public static IEnumerable<string> AllRaids() => Raids.OrderBy(SortKey, StringComparer.OrdinalIgnoreCase);
 
     static string SortKey(string s) => s.StartsWith("The ") ? s[4..] : s.StartsWith("A ") ? s[2..] : s;
 
@@ -376,9 +404,7 @@ sealed class TimerDialog : Form
 
         foreach (var c in _chars) _char.Items.Add($"{c.DisplayName}  ({cfg.FindAccount(c.AccountId)?.Username ?? "?"})");
         _char.SelectedIndex = Math.Max(0, _chars.FindIndex(c => c.Id == characterId));
-        // Every raid A to Z (ignoring "The").
-        var raids = Raids.OrderBy(SortKey, StringComparer.OrdinalIgnoreCase);
-        foreach (var n in raids) _name.Items.Add(n);
+        foreach (var n in AllRaids()) _name.Items.Add(n);
         _name.JumpAsYouType = true;
         _name.MaxDropDownItems = 14;
         _name.SelectedIndexChanged += (_, _) => FillLength();

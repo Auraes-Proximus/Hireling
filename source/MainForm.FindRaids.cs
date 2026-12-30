@@ -28,7 +28,7 @@ sealed partial class MainForm
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            var (found, notes) = await RaidFinder.FindAsync(_cfg, cts.Token);
+            var (found, notes) = await RaidFinder.FindAsync(_cfg, _raids, cts.Token);
             if (IsDisposed) return;
             SetStatus("");
             if (found.Count == 0)
@@ -48,14 +48,40 @@ sealed partial class MainForm
         }
     }
 
-    void LogFoundRaids(IReadOnlyList<FoundRaid> raids)
+    void LogFoundRaids(IReadOnlyList<FoundRaid> chosen)
     {
-        foreach (var f in raids)
+        // Characters who finished the same raid within half an hour of each other ran it together.
+        foreach (var raid in chosen.GroupBy(f => f.Raid, StringComparer.OrdinalIgnoreCase))
         {
-            _cfg.Timers.RemoveAll(t => t.CharacterId == f.Character.Id && RaidNames.Same(t.Name, f.Raid));
-            _cfg.Timers.Add(new GameTimer { CharacterId = f.Character.Id, Name = f.Raid, Minutes = (int)RaidNames.Lockout.TotalMinutes, EndsUtc = f.ReadyUtc });
+            var run = new List<FoundRaid>();
+            foreach (var f in raid.OrderBy(f => f.FinishedUtc))
+            {
+                if (run.Count > 0 && f.FinishedUtc - run[^1].FinishedUtc > TimeSpan.FromMinutes(30)) { LogRun(run); run = new(); }
+                run.Add(f);
+            }
+            LogRun(run);
         }
         Save(); RefreshTimers(); RefreshInGame();
-        Log($"Logged {raids.Count} raid{(raids.Count == 1 ? "" : "s")}.");
+    }
+
+    void LogRun(List<FoundRaid> run)
+    {
+        // A run that's already in the history only gets its timer corrected.
+        var fresh = run.Where(f => RaidFinder.AlreadyLogged(f, _raids) == null).ToList();
+        if (fresh.Count > 0)
+        {
+            var who = fresh.Select(f => f.Character).ToList();
+            var party = _cfg.Groups.FirstOrDefault(g => who.Select(c => c.Id).ToHashSet().SetEquals(g.CharacterIds))?.Name ?? "";
+            LogRaid(run[0].Raid, who, fresh[^1].FinishedUtc, RaidNames.Lockout.TotalHours, party);
+        }
+        foreach (var f in run)
+        {
+            // Everyone keeps their own time. The game's list is exact, so it wins over any timer that's there.
+            bool Mine(GameTimer t) => t.CharacterId == f.Character.Id && RaidNames.Same(t.Name, f.Raid);
+            if (!f.FromGame && _cfg.Timers.Any(t => Mine(t) && t.EndsUtc > f.ReadyUtc.AddMinutes(30))) continue;
+            _cfg.Timers.RemoveAll(Mine);
+            PutTimer(f.Character.Id, f.Raid, (int)RaidNames.Lockout.TotalMinutes, f.FinishedUtc);
+        }
+        if (fresh.Count < run.Count) Log($"Timer corrected from the game: {run[0].Raid}.");
     }
 }

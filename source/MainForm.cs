@@ -41,7 +41,7 @@ sealed partial class MainForm : Form
     bool _syncingTicks, _refreshingList;
     /// <summary>Ticked characters by id; kept here so a filter can hide rows without losing ticks.</summary>
     readonly HashSet<string> _ticked = new();
-    readonly TextBox _filter = new() { PlaceholderText = "Filter: name, account, server or tag" };
+    readonly TextBox _filter = new() { PlaceholderText = "Filter: name, account, server, tag, note" };
     // Timers page
     readonly Panel _pageTimers = new() { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 4), Visible = false };
     readonly HintListView _timers = new() { View = View.Details, FullRowSelect = true, Dock = DockStyle.Fill, HideSelection = false, MultiSelect = true };
@@ -67,6 +67,7 @@ sealed partial class MainForm : Form
     readonly TextBox _language = new() { Width = 120 };
     readonly ComboBox _cycleKey = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
     readonly DarkCheckBox _jumpKeys = new() { Text = "Ctrl+Alt+1 to 9 jumps straight to that game (Party list order)" };
+    readonly ComboBox _raidKey = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
     readonly ComboBox _onClose = new DarkComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 340 };
     static readonly (GameCloseAction Value, string Label)[] CloseChoices =
     {
@@ -91,7 +92,7 @@ sealed partial class MainForm : Form
         _cfg = cfg; _startup = startup;
         _launcher = new GameLauncher(cfg, Log);
         _patcher = new GamePatcher(cfg, _launcher, Log, SetStatus);
-        _cycler = new WindowCycler(cfg, Log);
+        _cycler = new WindowCycler(cfg, Log) { OnLogRaid = () => OnUi(() => AskLogRaid(overGame: true)) };
         Text = "Hireling";
         Icon = Theme.AppIcon();
         Size = new Size(1060, 720);
@@ -156,7 +157,7 @@ sealed partial class MainForm : Form
         FormClosed += (_, _) =>
         {
             foreach (var t in new[] { _statusTimer, _serverTimer, _bonusFetchTimer, _bonusTickTimer, _timerTick, _updateTimer }) t.Dispose();
-            _serverMenu?.Dispose(); _tips.Dispose();
+            _serverMenu?.Dispose(); _setupMenu?.Dispose(); _tips.Dispose();
             _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose();
         };
         BuildTray();
@@ -248,7 +249,8 @@ sealed partial class MainForm : Form
         _chars.Columns.Add("Account", 150);
         _chars.Columns.Add("Server", 150);
         _chars.Columns.Add("Status", 150);
-        _chars.Columns.Add("Tags", 130);
+        _chars.Columns.Add("Tags and notes", 170);
+        _chars.ShowItemToolTips = true;   // the full notes
         _chars.Columns.Add("Window", 200);
         _chars.EmptyText = "No characters yet.\nAdd your DDO logins on the Accounts tab, then press Add character below.";
         _chars.EmptyGlyph = Icons.Party;
@@ -296,6 +298,7 @@ sealed partial class MainForm : Form
                      Ui.IconBtn(Icons.Down, "Move down in the list", (_, _) => MoveCharacter(1)),
                  })
         { _rowButtons.Add(b); rowBar.Controls.Add(b); }
+        AddSetupPicker(rowBar);
 
         // Main actions: launch on the left, game maintenance on the right.
         var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, Padding = new Padding(0, 10, 0, 4) };
@@ -407,6 +410,9 @@ sealed partial class MainForm : Form
         Note("Press it in any game window to jump to the next one. Add Shift to go back. It only works while a DDO window is in front, so Ctrl+Tab still works normally in your browser. Hireling has to stay open (minimized is fine).");
         Check(_jumpKeys);
         Note("Ctrl+Alt+1 is the first game in your Party list that's running, Ctrl+Alt+2 the second, and so on.");
+        _raidKey.Items.AddRange(HotkeyChoice.LogRaid);
+        Row("Log raid key", Fixed(_raidKey));
+        Note("Press it in a game window after a raid: a small window opens with everyone who's in game ticked, and Enter starts all their timers.");
         stack.Controls.Add(Ui.Section("Hotkeys", Icons.Keyboard, g));
 
         // When a game closes
@@ -451,11 +457,18 @@ sealed partial class MainForm : Form
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Path.GetDirectoryName(ConfigStore.ConfigPath)}\"") { UseShellExecute = true }), glyph: Icons.Folder, quiet: true));
         tools.Controls.Add(Ui.Btn("Import from DDO-ML...", (_, _) => ImportDdoMl(), glyph: Icons.Import, quiet: true));
         data.Controls.Add(tools);
+        data.Controls.Add(new Label
+        {
+            AutoSize = true, MaximumSize = new Size(760, 0), Margin = new Padding(3, 12, 3, 8), Tag = "muted",
+            Text = $"Hireling keeps your last {ConfigBackup.Keep} settings backups, made as you use it (at most one every few hours) and before every import. Export makes a file you can keep or share; passwords are left out unless you say otherwise.",
+        });
+        data.Controls.Add(BuildBackupTools());
         stack.Controls.Add(Ui.Section("Your data and command line", Icons.Data, data));
 
         foreach (Control c in new Control[] { _defaultServer, _delay, _language, _gameDir })
             c.Leave += (_, _) => SaveSettings();
         _cycleKey.SelectedIndexChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle); };
+        _raidKey.SelectedIndexChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle, quiet: true); };
         _jumpKeys.CheckedChanged += (_, _) => { SaveSettings(); if (!_loadingSettings) _cycler.Register(Handle); };
         _onClose.SelectedIndexChanged += (_, _) => SaveSettings();
         _updateRepo.Leave += (_, _) => SaveSettings();
@@ -479,7 +492,7 @@ sealed partial class MainForm : Form
         "Hireling is a free, unofficial fan-made tool. It is not made, endorsed or supported by Standing Stone Games or Daybreak Game Company. " +
         "Dungeons & Dragons Online and DDO are trademarks of their respective owners; Dungeons & Dragons is a trademark of Wizards of the Coast.\n\n" +
         "Hireling only does what the official launcher does (logs in, picks a server, starts and patches the game) plus things outside the game " +
-        "(window placement, hotkeys, UI layout files). It never reads the game's memory or changes the game. Optional extras that look at a picture of the game window are off unless you turn them on.\n\n" +
+        "(window placement, hotkeys, UI layout files, timers and a raid log). It never reads the game's memory or changes the game. Optional extras that look at a picture of the game window are off unless you turn them on.\n\n" +
         "It is provided as is, without any warranty. Use it at your own risk; you are responsible for following DDO's Terms of Service and Code of Conduct.";
 
     Panel BuildHelpPage()
@@ -515,14 +528,16 @@ sealed partial class MainForm : Form
         stack.Controls.Add(Ui.Section("Switching between games", Icons.Keyboard, keys));
 
         Section("Windows", Icons.Screen,
-            "Edit a character to choose windowed or full-screen windowed, its size and where it goes (a monitor half, quarter, etc.).\nMove your game windows where you like them and press Remember window spots to keep those spots.");
+            "Edit a character to choose windowed or full-screen windowed, its size and where it goes (a monitor half, quarter, etc.).\nMove your game windows where you like them and press Remember window spots to keep those spots.\nWindow setup (under the Party list) keeps several arrangements, such as one for two monitors and one for a laptop. The ... button saves the current one under a new name, renames or deletes it. Changing a character's window or pressing Remember window spots changes the setup you're on. The screen button moves games that are already open.");
         Section("UI Layouts", Icons.Screen,
             "New layout... asks how many hotbars and chat windows you want, then opens the ghost view so you can drag them where you like.\nDouble-click a saved layout (or use the pencil) to edit it in the ghost view; the bin button deletes it to the Recycle Bin after asking.\nOr pick one of your saved DDO layouts, a screen or window size, and how many hotbars and where.\nSave to DDO, then in game type the load command (it's copied for you), e.g. /ui layout load H-1920x1080-center2\nTo save your current in-game UI first: /ui layout save MyUI");
         Section("Updating the game", Icons.Download, "Update game patches DDO without the official launcher. Close all game windows first.");
         Section("Server lights", Icons.Info, "Green = up, amber = queue or busy, red = down, grey = closed. Click the light to choose which server it shows.");
         Section("Timers", "\uE916", "Start a countdown for a raid timer, a daily reward or anything else: Timers tab > Start timer, or right-click a character on the Party tab. Enter the time left as the game shows it; Hireling remembers the length for next time. The Party list shows each character's next timer, and you get a notification when one is done.");
+        Section("Raid log", Icons.Party, "After a raid, press Log raid on the Timers tab (or right-click the lantern by the clock). Whoever is in game is already ticked, or your ticked party if no game is open. Enter starts everyone's timer and adds the run to your raid history. You can also set a key for it under Settings > Hotkeys, to press while you're in the game.\nNext unlocks shows who can raid now, who comes off timer when, and when each saved party is complete again. Copy for Discord puts that in a message where everyone sees the times in their own time zone.");
         Section("Finding raids", Icons.Search, "Optional, and off until you turn it on under Settings > Finding raids. Find raids on the Timers tab then suggests raids to log, and you tick the ones that are right. It can ask DDO Audit (a fan site) which raids your characters left recently, or read the list you get by typing /quest in game.");
-        Section("Tags and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server or tags match. Ticked characters stay ticked while hidden.");
+        Section("Backups", Icons.Save, "Hireling keeps your last 10 settings backups by itself, and offers the newest if the settings file ever gets damaged. Under Settings > Your data you can restore one, export your settings to a file (without passwords unless you ask), or import a file. An import backs up what you have first.");
+        Section("Tags, notes and filter", Icons.Search, "Give characters tags (Edit character > Tags), like \"raid ready\" or \"needs TR\". Type in the filter box on the Party tab to show only characters whose name, account, server, tags or notes match. Notes are for anything longer; the Party list shows the first line, and hovering shows the rest. Ticked characters stay ticked while hidden.");
         Section("Tray and updates", Icons.Download, "Minimizing sends Hireling to the system tray (by the clock); right-click the lantern there for quick actions. To get the newest Hireling, press Update Hireling at the top right; it lights up when there's a new one. It downloads, installs and restarts by itself, and your accounts and settings are kept.");
         Section("Bonus days", Icons.Info, "When DDO has bonus days (extra XP, loot and so on), a gold pill appears next to the server lights with what's on and when it ends, in your time. Click it for details and a link to the official post. It reads DDO's official launcher news every 30 minutes; turn it off under Settings > Game.");
         Section("If a game crashes", Icons.Shield, "Hireling offers to log that character back in. Change this under Settings > When a game closes.");
@@ -565,7 +580,7 @@ sealed partial class MainForm : Form
 
     static bool MatchesFilter(CharacterEntry c, string account, string filter)
     {
-        var hay = string.Join(" ", new[] { c.Name, account, c.Server, string.Join(" ", c.Tags) }).ToLowerInvariant();
+        var hay = string.Join(" ", new[] { c.Name, account, c.Server, string.Join(" ", c.Tags), c.Notes }).ToLowerInvariant();
         return filter.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).All(hay.Contains);
     }
 
@@ -581,6 +596,7 @@ sealed partial class MainForm : Form
             if (item.SubItems[3].Text != text) item.SubItems[3].Text = text;
         }
         int n = live.Select(r => r.CharacterId).Distinct().Count();
+        foreach (var b in _runningButtons) b.Enabled = n > 0;
         _status.RightText = (n == 0 ? "No games running" : n == 1 ? "1 game running" : $"{n} games running") + $"   ·   Hireling v{Version}";
     }
 
@@ -766,20 +782,26 @@ sealed partial class MainForm : Form
 
         _cts = new CancellationTokenSource();
         SetBusy(true);
-        bool allOk = true;
+        bool allOk = true, serversOk = true;
         try
         {
             for (int i = 0; i < todo.Count; i++)
             {
                 try
                 {
-                    var proc = await _launcher.LaunchAsync(todo[i], _cts.Token);
+                    var proc = await _launcher.LaunchAsync(todo[i], _cts.Token, retry: serversOk);
+                    serversOk = true;
                     WatchForClose(proc, todo[i]);
                     if (i < todo.Count - 1 && _cfg.LaunchDelaySeconds > 0)
                         await Task.Delay(TimeSpan.FromSeconds(_cfg.LaunchDelaySeconds), _cts.Token);
                 }
                 catch (OperationCanceledException) { Log("Cancelled."); allOk = false; break; }
-                catch (Exception ex) { Log($"{todo[i].DisplayName}: {ex.Message}"); allOk = false; }
+                catch (Exception ex)
+                {
+                    Log($"{todo[i].DisplayName}: {ex.Message}"); allOk = false;
+                    // Still down after all those tries: ask once for each of the rest instead of piling on.
+                    if (ex is LauncherException { Transient: true }) serversOk = false;
+                }
             }
         }
         finally
@@ -908,6 +930,7 @@ sealed partial class MainForm : Form
             Log($"{ch.DisplayName}: will open at {r.X},{r.Y}, {r.Width}x{r.Height} (windowed).");
             n++;
         }
+        if (n > 0 && _cfg.Profiles.Count > 1) Log($"Saved in the window setup '{_cfg.ActiveProfile}'.");
         if (n == 0) { Log("No game windows from Hireling are open. Launch your characters, drag their windows where you want them, then press this again."); return; }
         Save(); RefreshCharacters();
     }
@@ -1041,7 +1064,9 @@ sealed partial class MainForm : Form
             };
             var spot = Placement.Describe(c);
             var window = string.Join("  ·  ", new[] { title, mode, spot }.Where(x => x != ""));
-            var item = new ListViewItem(new[] { c.DisplayName, acct, c.Server == "" ? "(default)" : c.Server, "", string.Join(", ", c.Tags), window }) { Tag = c, Checked = _ticked.Contains(c.Id), Selected = c.Id == selId };
+            var firstLine = c.Notes.Split('\n')[0].Trim();
+            var tags = string.Join("  ·  ", new[] { string.Join(", ", c.Tags), firstLine == "" ? "" : "✎ " + firstLine }.Where(x => x != ""));
+            var item = new ListViewItem(new[] { c.DisplayName, acct, c.Server == "" ? "(default)" : c.Server, "", tags, window }) { Tag = c, ToolTipText = c.Notes, Checked = _ticked.Contains(c.Id), Selected = c.Id == selId };
             _chars.Items.Add(item);
         }
         _chars.EndUpdate();
@@ -1077,10 +1102,14 @@ sealed partial class MainForm : Form
     void MoveCharacter(int delta)
     {
         if (Highlighted() is not { } c) return;
-        var i = _cfg.Characters.IndexOf(c); var j = i + delta;
-        if (j < 0 || j >= _cfg.Characters.Count) return;
-        (_cfg.Characters[i], _cfg.Characters[j]) = (_cfg.Characters[j], _cfg.Characters[i]);
+        // The next one you can see: with a filter on, hidden characters in between are skipped.
+        var row = _chars.SelectedItems[0].Index + delta;
+        if (row < 0 || row >= _chars.Items.Count) return;
+        var j = _cfg.Characters.IndexOf((CharacterEntry)_chars.Items[row].Tag!);
+        _cfg.Characters.Remove(c);
+        _cfg.Characters.Insert(j, c);
         Save(); RefreshCharacters();
+        if (_chars.SelectedItems.Count > 0) _chars.EnsureVisible(_chars.SelectedItems[0].Index);
     }
 
     // ---------- Groups ----------
@@ -1178,6 +1207,7 @@ sealed partial class MainForm : Form
         _language.Text = _cfg.Language;
         _cycleKey.SelectedItem = HotkeyChoice.Find(_cfg.CycleHotkey);
         _jumpKeys.Checked = _cfg.JumpHotkeys;
+        _raidKey.SelectedItem = HotkeyChoice.FindLogRaid(_cfg.RaidLogHotkey);
         _onClose.SelectedIndex = Math.Max(0, Array.FindIndex(CloseChoices, c => c.Value == _cfg.OnGameClose));
         _loadingSettings = false;
     }
@@ -1203,6 +1233,7 @@ sealed partial class MainForm : Form
         _cfg.Language = _language.Text.Trim() == "" ? "English" : _language.Text.Trim();
         if (_cycleKey.SelectedItem is HotkeyChoice hk) _cfg.CycleHotkey = hk.Label;
         _cfg.JumpHotkeys = _jumpKeys.Checked;
+        if (_raidKey.SelectedItem is HotkeyChoice rk) _cfg.RaidLogHotkey = rk.Key == Keys.None ? "" : rk.Label;
         if (_onClose.SelectedIndex >= 0) _cfg.OnGameClose = CloseChoices[_onClose.SelectedIndex].Value;
         Save();
         if (dirChanged) DdoLayout.UseGameFolder(_cfg.GameDirectory);

@@ -52,7 +52,45 @@ static class QuestListReader
         // Twice the size reads small chat text better, as long as Windows' size limit allows it.
         int scale = picture.Width <= 2600 && picture.Height <= 2600 ? 2 : 1;
         using var big = Enlarge(picture, scale);
-        return Parse(Paragraphs(WindowsOcr.Read(big, ct)));
+        var plain = Parse(Paragraphs(WindowsOcr.Read(big, ct)));
+        // Again with everything but bright text wiped out, for chat windows you can see the game through.
+        KeepBrightText(big);
+        return Combine(Parse(Paragraphs(WindowsOcr.Read(big, ct))), plain);
+    }
+
+    /// <summary>Two readings of the same picture. If they disagree about a raid, it isn't sure.</summary>
+    internal static List<QuestTimer> Combine(List<QuestTimer> a, List<QuestTimer> b)
+    {
+        var both = new List<QuestTimer>();
+        foreach (var t in a.Concat(b).GroupBy(t => t.Raid, StringComparer.OrdinalIgnoreCase))
+        {
+            var best = t.OrderByDescending(x => x.Sure).First();
+            both.Add(t.Any(x => x.Left != best.Left && x.Sure == best.Sure) ? best with { Sure = false } : best);
+        }
+        // Names that aren't raids are mostly the same line misread, so drop them if something with that time was read properly.
+        return both.Where(t => RaidNames.Match(t.Raid) != null || !both.Any(o => o != t && RaidNames.Match(o.Raid) != null && o.Left.Minutes == t.Left.Minutes)).ToList();
+    }
+
+    /// <summary>Turns bright, colourless pixels (chat text) black and everything else white.</summary>
+    internal static void KeepBrightText(Bitmap b, int from = 120, int to = 215)
+    {
+        var data = b.LockBits(new Rectangle(Point.Empty, b.Size), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            var row = new int[b.Width];
+            for (int y = 0; y < b.Height; y++)
+            {
+                Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, row.Length);
+                for (int x = 0; x < row.Length; x++)
+                {
+                    int c = row[x], v = Math.Min(Math.Min(c >> 16 & 255, c >> 8 & 255), c & 255);
+                    v = 255 - Math.Clamp((v - from) * 255 / (to - from), 0, 255);
+                    row[x] = unchecked((int)0xFF000000) | v << 16 | v << 8 | v;
+                }
+                Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
+            }
+        }
+        finally { b.UnlockBits(data); }
     }
 
     internal static Bitmap Enlarge(Bitmap picture, int scale)
@@ -112,7 +150,7 @@ static class QuestListReader
                 foreach (Match part in Part.Matches(m.Groups["time"].Value))
                 {
                     var raw = part.Groups["n"].Value;
-                    if (!raw.All(char.IsAsciiDigit)) sure = false;
+                    if (raw.Any(c => c is not (>= '0' and <= '9' or 'O' or 'o' or 'I' or 'i' or 'l' or 'L' or '|'))) sure = false;   // O and I can only be 0 and 1
                     int n = int.Parse(string.Concat(raw.Select(Digit)));
                     switch (char.ToLowerInvariant(part.Groups["unit"].Value[0]))
                     {
@@ -123,6 +161,8 @@ static class QuestListReader
                     }
                 }
                 var left = new TimeSpan(d, h, min, s);
+                // The game goes down to the second, so without seconds the end of the line was missed.
+                if (!Regex.IsMatch(m.Groups["time"].Value, "second", RegexOptions.IgnoreCase)) sure = false;
                 if (bad || left <= TimeSpan.Zero) continue;
                 // Every raid locks for 2 days 18 hours, so a longer time was misread.
                 if (left > RaidNames.Lockout) sure = false;

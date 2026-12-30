@@ -15,7 +15,7 @@ sealed record FoundRaid(CharacterEntry Character, string Raid, DateTime ReadyUtc
 /// </summary>
 static class RaidFinder
 {
-    public static async Task<(List<FoundRaid> Found, List<string> Notes)> FindAsync(AppConfig cfg, CancellationToken ct)
+    public static async Task<(List<FoundRaid> Found, List<string> Notes)> FindAsync(AppConfig cfg, IReadOnlyList<RaidEntry> logged, CancellationToken ct)
     {
         var found = new List<FoundRaid>();
         var notes = new List<string>();
@@ -51,18 +51,23 @@ static class RaidFinder
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { notes.Add("DDO Audit took too long to answer. Try again later."); }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException) { notes.Add(ex is HttpRequestException { HttpRequestError: HttpRequestError.Unknown } ? ex.Message : "Couldn't reach DDO Audit. Try again later."); }
         }
-        return (Merge(found, cfg.Timers, DateTime.UtcNow), notes.Distinct().ToList());
+        return (Merge(found, cfg.Timers, logged, DateTime.UtcNow), notes.Distinct().ToList());
     }
 
     /// <summary>One row per character and raid. The game's own timer beats DDO Audit's estimate.</summary>
-    internal static List<FoundRaid> Merge(IEnumerable<FoundRaid> found, IReadOnlyList<GameTimer> timers, DateTime nowUtc) =>
+    internal static List<FoundRaid> Merge(IEnumerable<FoundRaid> found, IReadOnlyList<GameTimer> timers, IReadOnlyList<RaidEntry> logged, DateTime nowUtc) =>
         found.Where(f => f.ReadyUtc > nowUtc)
             .GroupBy(f => (f.Character.Id, f.Raid.ToLowerInvariant()))
             .Select(g => g.OrderByDescending(f => f.FromGame).ThenByDescending(f => f.ReadyUtc).First())
             .Where(f => !timers.Any(t => t.CharacterId == f.Character.Id && RaidNames.Same(t.Name, f.Raid)
                                          && Math.Abs((t.EndsUtc - f.ReadyUtc).TotalMinutes) <= (f.FromGame ? 3 : 12 * 60)))
+            // Already in the history: you logged it, and if its timer is gone you removed it (a timer bypass, say). The game's own list still counts.
+            .Where(f => f.FromGame || AlreadyLogged(f, logged) == null)
             .OrderBy(f => f.Character.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.ReadyUtc)
             .ToList();
+
+    internal static RaidEntry? AlreadyLogged(FoundRaid f, IReadOnlyList<RaidEntry> logged) =>
+        logged.LastOrDefault(e => RaidNames.Same(e.RaidName, f.Raid) && e.Characters.Any(c => c.Id == f.Character.Id) && Math.Abs((e.UnlockUtc - f.ReadyUtc).TotalHours) <= 12);
 
     static List<(IntPtr Window, CharacterEntry? Who)> GameWindows(AppConfig cfg)
     {

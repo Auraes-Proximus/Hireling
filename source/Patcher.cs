@@ -39,6 +39,7 @@ public sealed class GamePatcher(AppConfig cfg, GameLauncher launcher, Action<str
             if (value.StartsWith('-') || value.Any(c => c == '"' || char.IsWhiteSpace(c) || char.IsControl(c)))
                 throw new LauncherException($"Not updating: the {what} '{value}' doesn't look right.");
         var helper = ExtractHelper();
+        DeleteOldLogs();
         var elevated = !CanWrite(gameDir);
         if (elevated) log("The game folder needs administrator rights to change. Windows will ask for permission.");
 
@@ -126,6 +127,17 @@ public sealed class GamePatcher(AppConfig cfg, GameLauncher launcher, Action<str
             finally { try { File.Delete(logFile); } catch { } }
             return p.ExitCode;
         }
+    }
+
+    /// <summary>Each administrator-level update deletes its own log; this clears any left behind when Hireling was closed half way.</summary>
+    internal static void DeleteOldLogs()
+    {
+        try
+        {
+            foreach (var f in Directory.GetFiles(Path.GetTempPath(), "hireling-patch-*.log"))
+                try { if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)) File.Delete(f); } catch { }
+        }
+        catch { }
     }
 
     static void TryKill(Process p) { try { p.Kill(entireProcessTree: true); } catch { } }

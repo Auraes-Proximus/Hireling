@@ -18,3 +18,8 @@ error.log
 
 # Local test checklist
 TESTING.md
+
+# Exported settings and the raid history
+Hireling-settings-*.json
+config-*.json
+raid-log*.json

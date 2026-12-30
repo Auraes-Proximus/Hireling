@@ -19,7 +19,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 - **Tags and filter:** tag characters (e.g. "raid", "farm") and filter the Party list by name, tag, account or server.
 - **Bonus days:** a pill in the header shows when a DDO bonus event (from the official launcher news feed) is running and until when.
 - **System tray:** minimize (and optionally close) to the lantern by the clock; right-click it to launch a party, see the server or close games.
-- **Updates:** Hireling checks this GitHub page's releases and can install a new version for you (Settings > Tray and updates).
+- **Update Hireling** (button at the top right): gets the newest version from this GitHub page, checks it, installs it and restarts, keeping your settings. Hireling also looks by itself when it starts and lights the button up when there's a new version; you can turn that off under Settings > Tray and updates.
 - **Help tab:** short how-to for everything.
 - **Server light** (top right): green = online, amber = queue/busy, red = offline, grey = closed. Hover for every server. Click it to choose which server it shows, turn the Lamannia light on or off, or check now.
 - **Lamannia light:** a second light next to it for the preview server. It's grey (closed) most of the time, between previews. Click to re-check.
@@ -53,7 +53,8 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 
 - Passwords are stored in `%APPDATA%\Hireling\config.json`, encrypted with Windows DPAPI tied to your Windows user. Copying the file to another PC or Windows user makes them unreadable. Login names are plain text.
 - Anything running as *your* Windows user (including malware) could decrypt them, the same as browser-saved passwords.
-- The password is only ever sent to Standing Stone Games' login server over HTTPS; Hireling refuses to send it to anything that isn't an `https://...ddo.com` address.
+- The password is only ever sent to Standing Stone Games' login server over HTTPS; Hireling refuses to send it, or the login ticket DDO gives back, to anything that isn't an `https://...ddo.com` address.
+- An update to Hireling is only installed if it comes from GitHub and its SHA-256 fingerprint matches the one GitHub lists for the file. That catches damaged or swapped downloads; it can't help if someone gets into the GitHub account itself.
 - No telemetry. Besides DDO's own servers (login, status pages, launcher news feed), the only other address is GitHub, to check for a new Hireling release; you can turn that off in Settings.
 - Sharing with friends: the exe contains none of your data, so you can hand it out; each friend's passwords stay on their PC. Because it isn't code-signed, share it only from one trusted place.
 
@@ -61,7 +62,7 @@ A multi-account launcher for Dungeons & Dragons Online (Windows), in the spirit 
 
 `source/` is a .NET 10 WinForms project:
 `dotnet publish source -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`
-(builds on Linux too). Protocol details were cross-checked against DDO-ML and OneLauncher; no code was copied from either.
+(builds on Linux too). `source/build-ptchrun.sh` rebuilds the small patching helper `ptchrun.exe` from `ptchrun.c`. Protocol details were cross-checked against DDO-ML and OneLauncher; no code was copied from either.
 
 ## Legal
 

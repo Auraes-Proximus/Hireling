@@ -39,8 +39,17 @@ sealed class DdoLayout
 
     DdoLayout(XDocument doc, string name, string? path) { Doc = doc; Name = name; FilePath = path; }
 
-    public static string Folder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Dungeons and Dragons Online", "ui", "layouts");
+    /// <summary>DDO's folder inside Documents; the game folder's own settings say what it's called.</summary>
+    public static string DocumentFolder { get; private set; } = LocalLauncherConfig.DefaultDocumentFolder;
+
+    public static void UseGameFolder(string gameDir)
+    {
+        try { DocumentFolder = LocalLauncherConfig.Read(gameDir).DocumentFolder; }
+        catch { DocumentFolder = LocalLauncherConfig.DefaultDocumentFolder; }   // game folder not set or not found yet
+    }
+
+    public static string DocumentsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), DocumentFolder);
+    public static string Folder => Path.Combine(DocumentsPath, "ui", "layouts");
 
     public static DdoLayout Load(string path) =>
         new(XDocument.Load(path, LoadOptions.PreserveWhitespace), Path.GetFileNameWithoutExtension(path), path);

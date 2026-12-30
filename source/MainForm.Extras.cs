@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace DDOLauncher;
 
 /// <summary>Timers, the tray icon and updating Hireling itself.</summary>
@@ -144,11 +146,12 @@ sealed partial class MainForm
 
     void FillTrayMenu(ContextMenuStrip menu)
     {
+        foreach (var old in menu.Items.Cast<ToolStripItem>().ToList()) old.Dispose();   // also takes it off the menu
         menu.Items.Clear();
         ToolStripMenuItem Item(string text, Action a, bool enabled = true)
         {
             var i = new ToolStripMenuItem(text) { ForeColor = Theme.Text, Enabled = enabled };
-            i.Click += (_, _) => a();
+            i.Click += (_, _) => OnUi(a);   // after the click is over, so reopening the menu can't dispose an item mid-click
             return i;
         }
         menu.Items.Add(Item("Open Hireling", RestoreFromTray));
@@ -173,41 +176,91 @@ sealed partial class MainForm
         var next = _cfg.Timers.Where(t => !t.Done).OrderBy(t => t.EndsUtc).FirstOrDefault();
         if (next != null) menu.Items.Add(new ToolStripLabel($"Next timer: {_cfg.FindCharacter(next.CharacterId)?.DisplayName} - {next.Name} in {GameTimer.Short(next.Left)}") { ForeColor = Theme.Muted });
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Item(_newer == null ? "Update Hireling" : $"Update Hireling to {_newer.Version}", async () => { RestoreFromTray(); await CheckForUpdateAsync(UpdateCheck.Asked); }));
         menu.Items.Add(Item("Exit Hireling", () => { _exiting = true; Close(); }));
     }
 
     // ---------- Updating Hireling ----------
 
+    /// <summary>Asked = the player pressed something, so always answer. Offer = ask only if there's a new one. Quiet = just light up the button.</summary>
+    enum UpdateCheck { Asked, Offer, Quiet }
+
     bool _checkingUpdate;
+    Updater.Release? _newer;
+
+    /// <summary>The Update Hireling button at the top right of the window.</summary>
+    void BuildUpdateButton(Control banner)
+    {
+        var holder = new Panel { Dock = DockStyle.Right, BackColor = Theme.Back };
+        holder.Controls.Add(_updateHireling);
+        banner.Controls.Add(holder);   // right-most, with the bonus pill to its left
+        void Fit()
+        {
+            // Icon only when the window is too narrow for the title, the bonus pill and this.
+            var text = _newer != null ? $"Update to {_newer.Version}" : banner.Width < 960 ? "" : "Update Hireling";
+            if (_updateHireling.Text != text) _updateHireling.Text = text;
+            var size = _updateHireling.GetPreferredSize(Size.Empty);
+            holder.Width = size.Width + 14;
+            _updateHireling.Location = new Point(0, (holder.Height - size.Height) / 2);
+        }
+        _fitUpdateButton = Fit;
+        banner.Resize += (_, _) => Fit();
+        holder.Resize += (_, _) => Fit();
+        _tips.SetToolTip(_updateHireling, "Get the newest version of Hireling. Your settings are kept.");
+        _updateHireling.Click += async (_, _) => await CheckForUpdateAsync(UpdateCheck.Asked);
+        _updateTimer.Tick += async (_, _) => { if (_cfg.CheckForUpdates) await CheckForUpdateAsync(UpdateCheck.Quiet); };
+        _updateTimer.Start();
+    }
+    Action _fitUpdateButton = () => { };
+
+    void SetNewer(Updater.Release? r)
+    {
+        _newer = r;
+        _updateHireling.Primary = r != null; _updateHireling.Quiet = r == null;
+        _fitUpdateButton();
+        _updateHireling.Invalidate();
+    }
 
     /// <summary>Looks for a newer Hireling on GitHub and offers to install it. Quiet unless asked or something was found.</summary>
-    async Task CheckForUpdateAsync(bool manual)
+    async Task CheckForUpdateAsync(UpdateCheck how)
     {
         if (_checkingUpdate) return;
-        if (manual) SaveSettings();
-        if (Updater.Repo(_cfg) == "")
-        {
-            if (manual) Log("Set where updates come from first (Settings > Tray and updates > Get updates from).");
-            return;
-        }
+        bool manual = how == UpdateCheck.Asked;
+        if (manual) { SaveSettings(); SetStatus("Checking for a new Hireling..."); }
         _checkingUpdate = true;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var r = await Updater.CheckAsync(_cfg, cts.Token);
-            if (r == null) { if (manual) Log($"Hireling {Version} is the newest version."); return; }
-            Log($"Hireling {r.Version} is available (you have {Version}).");
+            SetStatus("");
+            var known = _newer?.Version;
+            SetNewer(r);
+            if (r == null)
+            {
+                if (!manual) return;
+                Log($"Hireling {Version} is the newest version.");
+                MessageBox.Show(this, $"You have the newest Hireling ({Version}).", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (known != r.Version) Log($"Hireling {r.Version} is available (you have {Version}). Press the Update button at the top right to get it.");
+            if (how == UpdateCheck.Quiet) return;
             var notes = r.Notes.Length > 600 ? r.Notes[..600] + "..." : r.Notes;
             if (MessageBox.Show(this, $"Hireling {r.Version} is available. You have {Version}.\n\n{notes}\n\nUpdate now? Hireling will restart. Your settings are kept.",
                     "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
-            if (_cts != null) { Log("Wait until launching or patching has finished, then check for updates again."); return; }
+            if (_cts != null) { MessageBox.Show(this, "Hireling is busy launching or updating the game. Try again when it's done.", "Update Hireling", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            manual = true;   // they said yes, so tell them if it goes wrong
             await Updater.InstallAsync(r, new Progress<string>(SetStatus), CancellationToken.None);
             _exiting = true;
             Close();
         }
         catch (Exception ex)
         {
-            if (manual) Log($"Couldn't check for updates: {ex.Message}");
+            if (!manual) return;
+            SetStatus("");
+            Log($"Couldn't update Hireling: {ex.Message}");
+            var why = ex is UnauthorizedAccessException ? "Windows won't let Hireling change its own folder. Move Hireling.exe somewhere like your Documents or Desktop and try again." : ex.Message;
+            if (MessageBox.Show(this, $"Couldn't update Hireling.\n\n{why}\n\nOpen the download page instead?", "Update Hireling", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo($"https://github.com/{Updater.Repo(_cfg)}/releases/latest") { UseShellExecute = true });
         }
         finally { _checkingUpdate = false; SetStatus(""); }
     }

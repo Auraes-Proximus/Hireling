@@ -286,14 +286,17 @@ sealed class RoundButton : Button
     Font GlyphFont => Icons.Font(Font.SizeInPoints * 0.95f);
     int GlyphWidth => Glyph == null ? 0 : TextRenderer.MeasureText(Glyph, GlyphFont, Size.Empty, TextFormatFlags.NoPadding).Width;
 
-    public override Size GetPreferredSize(Size proposedSize)
+    public override Size GetPreferredSize(Size proposedSize) => SizeFor(Text, MinimumSize);
+
+    /// <summary>How big the button would be with this text, without changing it.</summary>
+    public Size SizeFor(string text, Size minimum)
     {
-        var t = string.IsNullOrEmpty(Text) ? Size.Empty : TextRenderer.MeasureText(Text, Font);
+        var t = string.IsNullOrEmpty(text) ? Size.Empty : TextRenderer.MeasureText(text, Font);
         int gw = GlyphWidth;
         int w = Padding.Horizontal + t.Width + gw + (gw > 0 && t.Width > 0 ? 8 : 0);
         int h = Math.Max(t.Height, Font.Height) + Padding.Vertical;
-        if (t.Width == 0) w = Math.Max(h, MinimumSize.Height);
-        return new Size(Math.Max(w, MinimumSize.Width), Math.Max(h, MinimumSize.Height));
+        if (t.Width == 0) w = Math.Max(h, minimum.Height);
+        return new Size(Math.Max(w, minimum.Width), Math.Max(h, minimum.Height));
     }
 
     public RoundButton()

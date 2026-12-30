@@ -43,6 +43,13 @@ sealed class DarkComboBox : ComboBox
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        StyleList();
+    }
+
+    /// <summary>Gives the drop-down part scrollbars that match the theme.</summary>
+    public void StyleList()
+    {
+        if (!IsHandleCreated) return;
         try
         {
             var info = new COMBOBOXINFO { cbSize = Marshal.SizeOf<COMBOBOXINFO>() };
@@ -224,69 +231,90 @@ class HintListView : ListView
     }
 }
 
-/// <summary>Slim bar along the bottom of the window: what's happening on the left, games running and version on the right.</summary>
+/// <summary>Slim bar along the bottom of the window: what's happening on the left; the Adventure log switch, games running and version on the right.</summary>
 sealed class AppStatusBar : Control
 {
-    string _message = "", _right = "";
+    string _message = "", _right = "", _idle = "Ready", _news = "";
+    bool _problem, _logOpen, _hover;
+    Rectangle _logArea;
+    readonly System.Windows.Forms.Timer _newsTimer = new() { Interval = 10_000 };
+
+    /// <summary>What Hireling is busy with. Empty = nothing.</summary>
     public string Message { get => _message; set { if (_message != value) { _message = value; Invalidate(); } } }
-    string _idle = "Ready";
     /// <summary>Shown (muted) when nothing is happening.</summary>
     public string IdleText { get => _idle; set { if (_idle != value) { _idle = value; Invalidate(); } } }
     public string RightText { get => _right; set { if (_right != value) { _right = value; Invalidate(); } } }
+    public bool LogOpen
+    {
+        get => _logOpen;
+        set
+        {
+            _logOpen = value;
+            // A problem opens the log by itself; its line stays here for its ten seconds.
+            if (!value || !_problem) { _news = ""; _newsTimer.Stop(); }
+            Invalidate();
+        }
+    }
+    public event Action? LogClicked;
 
     public AppStatusBar()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Dock = DockStyle.Bottom; Font = Theme.Body;
         Height = Font.Height + 14;
+        _newsTimer.Tick += (_, _) => { _newsTimer.Stop(); _news = ""; Invalidate(); };
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) _newsTimer.Dispose(); base.Dispose(disposing); }
+
+    /// <summary>The newest log line, for ten seconds. With the log folded away this is how you see what a button did.</summary>
+    public void ShowNews(string text, bool problem)
+    {
+        _news = text.ReplaceLineEndings(" ").Trim(); _problem = problem;
+        _newsTimer.Stop(); _newsTimer.Start();
+        Invalidate();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        bool over = _logArea.Contains(e.Location);
+        if (over != _hover) { _hover = over; Cursor = over ? Cursors.Hand : Cursors.Default; Invalidate(); }
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Left && _logArea.Contains(e.Location)) LogClicked?.Invoke();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        const TextFormatFlags Line = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         var g = e.Graphics;
-        g.Clear(Theme.Surface);
+        g.Clear(Theme.LogBack);
         using (var line = new Pen(Theme.Border)) g.DrawLine(line, 0, 0, Width, 0);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        bool busy = _message != "";
+        bool busy = _message != "", news = !busy && _news != "";
+        var color = busy ? Theme.Warn : news && _problem ? Theme.Bad : Theme.Good;
         var dot = new RectangleF(14, Height / 2f - 4, 8, 8);
-        using (var glow = new SolidBrush(Color.FromArgb(55, busy ? Theme.Gold : Theme.Good))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
-        using (var b = new SolidBrush(busy ? Theme.Gold : Theme.Good)) g.FillEllipse(b, dot);
-        var rightW = TextRenderer.MeasureText(_right, Font).Width + 16;
-        TextRenderer.DrawText(g, busy ? _message : _idle, Font, new Rectangle(30, 0, Math.Max(0, Width - 30 - rightW), Height),
-            busy ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-        TextRenderer.DrawText(g, _right, Font, new Rectangle(Width - rightW - 6, 0, rightW, Height), Theme.Muted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+        using (var glow = new SolidBrush(Color.FromArgb(55, color))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
+        using (var b = new SolidBrush(color)) g.FillEllipse(b, dot);
+        int right = TextRenderer.MeasureText(_right, Font).Width + 12;
+        TextRenderer.DrawText(g, _right, Font, new Rectangle(Width - right - 6, 0, right, Height), Theme.Muted, Line | TextFormatFlags.Right);
+        const string Log = "Adventure log";
+        int logW = TextRenderer.MeasureText(Log, Font).Width + 20;
+        _logArea = new Rectangle(Width - right - 6 - logW - 14, 0, logW, Height);
+        var ink = _hover ? Theme.Text : Theme.Muted;
+        TextRenderer.DrawText(g, _logOpen ? Icons.ChevronDown : "\uE70E", Icons.Font(7.5f), new Rectangle(_logArea.X, 0, 16, Height), ink,   // ChevronUp: it opens upwards
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, Log, Font, new Rectangle(_logArea.X + 16, 0, logW, Height), ink, Line | TextFormatFlags.Left);
+        TextRenderer.DrawText(g, busy ? _message : news ? _news : _idle, Font, new Rectangle(30, 0, Math.Max(0, _logArea.X - 40), Height),
+            busy || news ? Theme.Text : Theme.Muted, Line | TextFormatFlags.Left);
     }
 }
 
-/// <summary>Thin gold rule that fades out at both ends; sits under the header.</summary>
-sealed class HeaderRule : Control
-{
-    public HeaderRule()
-    {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Dock = DockStyle.Top; Height = 6;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.Clear(Theme.Back);
-        if (Width < 4) return;
-        var r = new Rectangle(0, 2, Width, 1);
-        using var brush = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal)
-        {
-            InterpolationColors = new ColorBlend
-            {
-                Colors = new[] { Color.FromArgb(0, Theme.Gold), Color.FromArgb(200, Theme.Gold), Color.FromArgb(70, Theme.Gold), Color.FromArgb(0, Theme.Gold) },
-                Positions = new[] { 0f, 0.12f, 0.6f, 1f },
-            },
-        };
-        g.FillRectangle(brush, r);
-    }
-}
-
-/// <summary>Gold section title with an icon, used at the top of a card.</summary>
+/// <summary>Section title with an icon, used at the top of a card.</summary>
 sealed class SectionTitle : Control
 {
     readonly string _glyph;
@@ -304,11 +332,11 @@ sealed class SectionTitle : Control
         int x = 0;
         if (_glyph != "")
         {
-            TextRenderer.DrawText(g, _glyph, Icons.Font(11f), new Rectangle(0, 0, 22, Height - 6), Theme.Gold,
+            TextRenderer.DrawText(g, _glyph, Icons.Font(11f), new Rectangle(0, 0, 22, Height - 6), Theme.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             x = 28;
         }
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x, Height - 6), Theme.Gold, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x, Height - 6), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         using var line = new Pen(Color.FromArgb(120, Theme.Border));
         g.DrawLine(line, 0, Height - 2, Width, Height - 2);
     }
@@ -359,11 +387,10 @@ sealed class KeyCaps : Control
     }
 }
 
-/// <summary>Clickable header for the Adventure log: click to hide or show the log.</summary>
+/// <summary>Title of the Adventure log while it's open. Click it to fold the log away.</summary>
 sealed class LogHeader : Control
 {
-    bool _hover, _collapsed;
-    public bool Collapsed { get => _collapsed; set { _collapsed = value; Invalidate(); } }
+    bool _hover;
 
     public LogHeader()
     {
@@ -378,11 +405,8 @@ sealed class LogHeader : Control
     {
         var g = e.Graphics;
         g.Clear(Theme.Back);
-        TextRenderer.DrawText(g, _collapsed ? Icons.ChevronRight : Icons.ChevronDown, Icons.Font(8f), new Rectangle(14, 0, 16, Height),
-            _hover ? Theme.Gold : Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, "Adventure log", Font, new Rectangle(34, 0, Width - 34, Height), Theme.Gold, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-        var hint = _collapsed ? "Show" : "Hide";
-        TextRenderer.DrawText(g, hint, Theme.Small, new Rectangle(0, 0, Width - 16, Height), _hover ? Theme.Text : Theme.Muted,
+        TextRenderer.DrawText(g, "Adventure log", Font, new Rectangle(16, 0, Width - 34, Height), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, "Hide", Theme.Body, new Rectangle(0, 0, Width - 20, Height), _hover ? Theme.Text : Theme.Muted,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 }

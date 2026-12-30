@@ -95,6 +95,21 @@ static class WindowTools
         SetWindowPos(h, IntPtr.Zero, target.X - l, target.Y - t, target.Width + l + r, target.Height + t + b, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> MovedSince = new();
+
+    /// <summary>Moves a running game's window right away. False if it has no window yet or it wouldn't move.</summary>
+    public static bool MoveNow(int pid, Rectangle target)
+    {
+        var h = FindGameWindow(pid);
+        if (h == IntPtr.Zero) return false;
+        // Stretching a normal window over a whole monitor doesn't make it fullscreen; it only scrambles the game's interface.
+        if (Placement.WholeMonitor(target) >= 0 && Placement.WholeMonitor(VisibleBounds(h)) < 0) return false;
+        MovedSince[pid] = true;
+        MoveVisible(h, target);
+        var now = VisibleBounds(h);
+        return Math.Abs(now.X - target.X) <= 3 && Math.Abs(now.Y - target.Y) <= 3;
+    }
+
     /// <summary>
     /// Watches a freshly started client: renames its window (the client makes a throwaway window
     /// first, then the real one) and, if asked, moves it into place until it stays put.
@@ -102,11 +117,13 @@ static class WindowTools
     public static void Watch(Process proc, string? title, Rectangle? target, Action<string>? log = null)
     {
         var pid = proc.Id;
+        MovedSince.TryRemove(pid, out _);   // Windows reuses process numbers
         var thread = new Thread(() =>
         {
             var start = DateTime.UtcNow;
             int stable = 0;
             bool placed = target == null;
+            bool fullscreen = target is { } full && Placement.WholeMonitor(full) >= 0;
             while (DateTime.UtcNow - start < TimeSpan.FromMinutes(10))
             {
                 try { if (proc.HasExited) return; } catch { return; }
@@ -119,12 +136,15 @@ static class WindowTools
                         GetWindowText(h, sb, sb.Capacity);
                         if (sb.ToString() != title) SetWindowText(h, title);
                     }
+                    if (MovedSince.ContainsKey(pid)) placed = true;   // moved somewhere else on purpose; don't pull it back
                     if (!placed && target is { } t)
                     {
                         var now = VisibleBounds(h);
                         bool close = Math.Abs(now.X - t.X) <= 3 && Math.Abs(now.Y - t.Y) <= 3 &&
                                      Math.Abs(now.Width - t.Width) <= 3 && Math.Abs(now.Height - t.Height) <= 3;
                         if (close) { if (++stable >= 8) placed = true; }
+                        // A fullscreen windowed game sizes itself. Leave it alone while it starts, and only move it if it filled the wrong monitor.
+                        else if (fullscreen && Placement.WholeMonitor(now) < 0) stable = 0;
                         else { stable = 0; MoveVisible(h, t); }
                         if (DateTime.UtcNow - start > TimeSpan.FromMinutes(3)) placed = true; // don't fight the player forever
                     }

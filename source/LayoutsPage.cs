@@ -51,12 +51,12 @@ sealed class LayoutPreview : Control
             using var pen = new Pen(Color.FromArgb(150, 140, 160, 190));
             g.FillRectangle(fill, r); g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
             if (r.Width > 26 && r.Height > 10)
-                TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), small, Rectangle.Round(r), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, DdoLayout.Friendly(el.Id), small, Rectangle.Round(r), Theme.GlowText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
         foreach (var el in Layout.Elements.Where(el => el.IsHotbar && el.W > 0 && el.H > 0))
         {
             var r = Map(scr, el);
-            using var fill = new SolidBrush(Color.FromArgb(el.Id == "ShortcutsBar" ? 200 : 150, Theme.Gold));
+            using var fill = new SolidBrush(Color.FromArgb(el.Id == "ShortcutsBar" ? 200 : 150, Theme.Glow));
             g.FillRectangle(fill, r);
             using var slot = new Pen(Color.FromArgb(120, 20, 20, 20));
             if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y, x, r.Bottom); }
@@ -94,7 +94,7 @@ sealed class LayoutsPage : Panel
     public LayoutsPage(AppConfig cfg, Action<string> log)
     {
         _cfg = cfg; _log = log;
-        Dock = DockStyle.Fill; Padding = new Padding(12, 8, 12, 4); Visible = false;
+        Dock = DockStyle.Fill; Padding = new Padding(16, 10, 16, 4); Visible = false;
 
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
@@ -105,7 +105,7 @@ sealed class LayoutsPage : Panel
         // Column 1: your layouts
         var left = _leftCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 10, 8), Margin = new Padding(0, 0, 8, 0) };
         var leftButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true };
-        leftButtons.Controls.Add(Ui.Btn("New layout...", (_, _) => NewLayout(), primary: true, glyph: Icons.Add));
+        leftButtons.Controls.Add(Ui.Btn("New layout...", (_, _) => NewLayout(), glyph: Icons.Add));
         leftButtons.Controls.Add(Ui.IconBtn(Icons.Edit, "Edit this layout in the ghost view", (_, _) => EditSelected()));
         leftButtons.Controls.Add(Ui.IconBtn(Icons.Delete, "Delete this layout", (_, _) => DeleteSelected()));
         leftButtons.Controls.Add(Ui.Btn("Import...", (_, _) => Import(), glyph: Icons.Import, quiet: true));
@@ -131,11 +131,11 @@ sealed class LayoutsPage : Panel
             Dock = DockStyle.Top, Height = 64, Tag = "muted", Padding = new Padding(0, 6, 0, 0),
             Text = "Save to DDO puts it in your layouts folder. Then in game type the load command (it's copied for you) and press Enter.",
         };
-        // Docked Top controls stack in reverse order of adding.
+        // Docked Top controls stack in reverse order of adding: the last one here ends up at the top.
         foreach (var c in new Control[] { how, saveRow, nameRow, _showAll, _hint, _arr,
                      new Label { Text = "Bar arrangement", Dock = DockStyle.Top, Height = 24, Tag = "heading", Padding = new Padding(0, 6, 0, 0) },
                      barsRow, _screen,
-                     new Label { Text = "Screen or window size", Dock = DockStyle.Top, Height = 22, Tag = "heading" }, _source }.Reverse())
+                     new Label { Text = "Screen or window size", Dock = DockStyle.Top, Height = 22, Tag = "heading" }, _source })
             mid.Controls.Add(c);
 
         // Column 3: preview
@@ -148,6 +148,7 @@ sealed class LayoutsPage : Panel
 
         grid.Controls.Add(left, 0, 0); grid.Controls.Add(mid, 1, 0); grid.Controls.Add(right, 2, 0);
         Controls.Add(grid);
+        Controls.Add(new PageHeader("UI Layouts"));
 
         foreach (var a in LayoutRes.Arrangements) _arr.Items.Add(a.Label);
         _arr.SelectedIndex = 0;
@@ -259,8 +260,8 @@ sealed class LayoutsPage : Panel
         var name = DdoLayout.SafeName(_name.Text);
         if (name != _name.Text) { _filling = true; _name.Text = name; _filling = false; }
         var path = Path.Combine(DdoLayout.Folder, name + ".layout");
-        if (File.Exists(path) && MessageBox.Show(_ghost ?? (IWin32Window)this, $"There's already a layout called \"{name}\". Replace it?", "Save layout",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        if (File.Exists(path) && Msg.Show(_ghost ?? (IWin32Window)this, $"There's already a layout called \"{name}\". Replace it?", "Save layout",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question, ok: "Replace") != DialogResult.OK) return;
         try
         {
             if (File.Exists(path)) File.Copy(path, path + ".bak", overwrite: true);
@@ -319,8 +320,8 @@ sealed class LayoutsPage : Panel
     {
         if (_ghost != null) { _log("Close the ghost view before deleting a layout."); return; }
         if (Source is not { FilePath: { } path } src || !File.Exists(path)) { _log("Pick a saved layout to delete first."); return; }
-        if (MessageBox.Show(this, $"Delete the layout \"{src.Name}\"?\n\nIt goes to the Recycle Bin, so you can restore it from there if you change your mind.",
-                "Delete layout", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        if (Msg.Show(this, $"Delete the layout \"{src.Name}\"?\n\nIt goes to the Recycle Bin, so you can restore it from there if you change your mind.",
+                "Delete layout", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, ok: "Delete", safe: true) != DialogResult.OK) return;
         try
         {
             Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
@@ -415,7 +416,7 @@ sealed class NewLayoutDialog : Form
     readonly NumericUpDown _chats = new() { Minimum = 0, Maximum = DdoLayout.MaxChats, Value = 2, Width = 70 };
     readonly ComboBox _arr = new DarkComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox _from = new DarkComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly Label _err = new() { AutoSize = true, ForeColor = Color.FromArgb(230, 110, 100), Margin = new Padding(3, 4, 3, 0) };
+    readonly Label _err = new() { AutoSize = true, ForeColor = Theme.Error, Margin = new Padding(3, 4, 3, 0) };
     readonly List<DdoLayout> _layouts;
     bool _nameEdited, _filling;
 
@@ -435,7 +436,7 @@ sealed class NewLayoutDialog : Form
         void Row(string label, Control c, string? note = null)
         {
             g.Controls.Add(Ui.Lbl(label), 0, r); g.Controls.Add(c, 1, r);
-            if (note != null) g.Controls.Add(new Label { Text = note, AutoSize = true, Tag = "muted", Font = Theme.Small, Anchor = AnchorStyles.Left, Margin = new Padding(6, 8, 3, 3) }, 2, r);
+            if (note != null) g.Controls.Add(new Label { Text = note, AutoSize = true, Tag = "muted", Font = Theme.Note, Anchor = AnchorStyles.Left, Margin = new Padding(6, 8, 3, 3) }, 2, r);
             else g.SetColumnSpan(c, 2);
             r++;
         }
@@ -449,7 +450,7 @@ sealed class NewLayoutDialog : Form
         Row("Other windows from", _from);
         var note = new Label
         {
-            AutoSize = true, MaximumSize = new Size(520, 0), Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 6, 3, 3),
+            AutoSize = true, MaximumSize = new Size(520, 0), Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 6, 3, 3),
             Text = "Map, party, quest tracker and the rest are copied from that layout. The ghost view opens next so you can drag everything where you want it. " +
                    "A layout only places windows: turn hotbars and chat windows on or off in game.",
         };

@@ -177,7 +177,9 @@ sealed class CharacterDialog : Form
         (DisplayMode.FullScreenWindowed, "Fullscreen windowed (borderless)"),
         (DisplayMode.FullScreen, "Fullscreen"),
     };
+    readonly TextBox _notes = new() { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, PlaceholderText = "optional: role, build, crafting, anything" };
     readonly Label _err = new() { AutoSize = true };
+    readonly FoldHeader _windowPart = new("Window"), _advancedPart = new("Advanced");
     readonly CharacterEntry _ch;
 
     public CharacterDialog(CharacterEntry ch, AppConfig cfg, IEnumerable<string> servers)
@@ -186,24 +188,43 @@ sealed class CharacterDialog : Form
         Ui.SetupDialog(this, ch.Name == "" && ch.AccountId == "" ? "Add character" : "Edit character", 560);
         var g = Ui.Grid(3);
         int r = 0;
+        List<Control>? folded = null;   // what belongs to the part that's being filled in
+        void Put(Control c, int column, int span = 1)
+        {
+            g.Controls.Add(c, column, r);
+            if (span > 1) g.SetColumnSpan(c, span);
+            if (folded != null) { c.Visible = false; folded.Add(c); }
+        }
         void Row(string label, Control c, Control? extra = null)
         {
             if (c is TextBox) c = Card.Field(c);
-            g.Controls.Add(Ui.Lbl(label), 0, r); g.Controls.Add(c, 1, r);
-            if (extra != null) g.Controls.Add(extra, 2, r); else g.SetColumnSpan(c, 2);
+            var l = Ui.Lbl(label); l.MinimumSize = new Size(Theme.Body.Height * 6, 0);   // so opening a part doesn't shift the fields
+            Put(l, 0); Put(c, 1, extra == null ? 2 : 1);
+            if (extra != null) Put(extra, 2);
             r++;
+        }
+        void Fold(FoldHeader head)
+        {
+            folded = null;
+            Put(head, 0, 3); r++;
+            var mine = folded = new List<Control>();
+            head.Toggled += open => { SuspendLayout(); g.SuspendLayout(); foreach (var c in mine) c.Visible = open; g.ResumeLayout(); ResumeLayout(); };
         }
         Row("Character", _name);
         Row("Account", _account);
         Row("Server", _server);
         Row("Tags", _tags);
-        Row("Window title", _title);
+        var notes = Card.Field(_notes); notes.Height = 74;
+        Row("Notes", notes);
+        Fold(_windowPart);
         Row("Window mode", _mode);
         Row("Window size", _size);
         Row("Window spot", _spot);
         Row("Monitor", _monitor);
-        g.Controls.Add(_preview, 1, r); g.SetColumnSpan(_preview, 2); r++;
-        g.Controls.Add(_spotNote, 1, r); g.SetColumnSpan(_spotNote, 2); r++;
+        Put(_preview, 1, 2); r++;
+        Put(_spotNote, 1, 2); r++;
+        Fold(_advancedPart);
+        Row("Window title", _title);
         Row("Preferences file", _prefs, Ui.Btn("Browse...", (_, _) =>
         {
             using var d = new OpenFileDialog { Filter = "Preferences (*.ini)|*.ini|All files|*.*", CheckFileExists = false };
@@ -216,7 +237,8 @@ sealed class CharacterDialog : Form
             using var d = new FolderBrowserDialog();
             if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath;
         }));
-        g.Controls.Add(_err, 1, r); g.SetColumnSpan(_err, 2);
+        folded = null;
+        Put(_err, 0, 3);
 
         foreach (var a in cfg.Accounts) _account.Items.Add(a);
         _account.SelectedItem = cfg.FindAccount(ch.AccountId) ?? cfg.Accounts.FirstOrDefault();
@@ -246,6 +268,8 @@ sealed class CharacterDialog : Form
                     ? mons.ElementAtOrDefault(Math.Max(0, _monitor.SelectedIndex))?.Bounds
                     : Placement.Target(kind, Math.Max(0, _monitor.SelectedIndex), custom);
             _preview.Invalidate();
+            var spot = kind == PlacementKind.None ? "" : _spot.Text + (_monitor.Enabled && mons.Length > 1 ? $", monitor {_monitor.SelectedIndex + 1}" : "");
+            _windowPart.Summary = string.Join(", ", new[] { mode == DisplayMode.GameSetting ? "" : Modes[_mode.SelectedIndex].Label, _spot.Enabled ? spot : "" }.Where(x => x != "")) is { Length: > 0 } w ? w : "size and place on screen";
             _spotNote.Text = mode switch
             {
                 DisplayMode.FullScreen => "Fullscreen windows can't be moved. Pick Windowed or Fullscreen windowed to choose a spot.",
@@ -260,18 +284,21 @@ sealed class CharacterDialog : Form
         _spot.SelectedIndexChanged += (_, _) => Sync();
         _monitor.SelectedIndexChanged += (_, _) => Sync();
         Sync();
+        _notes.Text = ch.Notes.ReplaceLineEndings();
         _name.Text = ch.Name; _tags.Text = string.Join(", ", ch.Tags); _title.Text = ch.WindowTitle; _prefs.Text = ch.PrefsFile; _dir.Text = ch.GameDirectory;
+        var set = new[] { (_title, "window title"), (_prefs, "preferences file"), (_dir, "game folder") };
+        _advancedPart.Summary = set.Any(x => x.Item1.Text != "") ? "own " + string.Join(", ", set.Where(x => x.Item1.Text != "").Select(x => x.Item2)) : "window title, preferences file, game folder";
         Controls.Add(g);
         Controls.Add(Ui.OkCancel(this, Save));
     }
 
     bool Save()
     {
-        _err.ForeColor = Color.IndianRed;
+        _err.ForeColor = Theme.Error;
         if (_account.SelectedItem is not Account a) { _err.Text = "Add an account first (Accounts tab)."; return false; }
         if (_name.Text.Trim().Contains(' ')) { _err.Text = "DDO character names have no spaces."; return false; }
         var size = _size.Text.Trim();
-        if (size != "" && !System.Text.RegularExpressions.Regex.IsMatch(size, @"^\d{3,5}\s*[xX]\s*\d{3,5}$")) { _err.Text = "Window size looks like 1600x900."; return false; }
+        if (size != "" && !System.Text.RegularExpressions.Regex.IsMatch(size, @"^\d{3,5}\s*[xX]\s*\d{3,5}$")) { _windowPart.Open = true; _err.Text = "Window size looks like 1600x900."; return false; }
         _ch.DisplayMode = Modes[Math.Max(0, _mode.SelectedIndex)].Mode;
         _ch.Placement = Placement.Kinds[Math.Max(0, _spot.SelectedIndex)].Kind;
         _ch.Monitor = Math.Max(0, _monitor.SelectedIndex);
@@ -282,6 +309,7 @@ sealed class CharacterDialog : Form
         _ch.WindowTitle = _title.Text.Trim();
         _ch.PrefsFile = _prefs.Text.Trim();
         _ch.GameDirectory = _dir.Text.Trim();
+        _ch.Notes = _notes.Text.Trim();
         _ch.Tags = _tags.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return true;
@@ -303,6 +331,26 @@ sealed class TextPrompt : Form
     }
 }
 
+/// <summary>Asks whether saved passwords go into an export. Leaving them out is the default.</summary>
+sealed class ExportDialog : Form
+{
+    readonly DarkCheckBox _strip = new() { Text = "Leave out saved passwords (recommended)", Checked = true };
+    public bool WithoutPasswords => _strip.Checked;
+
+    public ExportDialog()
+    {
+        Ui.SetupDialog(this, "Export settings", 480);
+        var g = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12) };
+        Label Text(string s) => new() { Text = s, AutoSize = true, MaximumSize = new Size(440, 0), Tag = "muted", Margin = new Padding(3, 2, 3, 8) };
+        g.Controls.Add(Text("Saves your accounts, characters, notes, parties, window setups, timers and settings to a file. The raid history isn't included."));
+        g.Controls.Add(_strip);
+        g.Controls.Add(Text("Login names and character notes are always in the file, so only share it with people you trust. Passwords, if you include them, stay encrypted and only work on this PC with your Windows login."));
+        Controls.Add(g);
+        Controls.Add(Ui.OkCancel(this, () => true));
+        if (AcceptButton is RoundButton ok) ok.Text = "Export...";
+    }
+}
+
 /// <summary>Start or change a countdown: which character, what for, and how long.</summary>
 sealed class TimerDialog : Form
 {
@@ -311,8 +359,8 @@ sealed class TimerDialog : Form
     readonly NumericUpDown _d = new() { Minimum = 0, Maximum = 30, Width = 56 };
     readonly NumericUpDown _h = new() { Minimum = 0, Maximum = 23, Width = 56 };
     readonly NumericUpDown _m = new() { Minimum = 0, Maximum = 59, Width = 56 };
-    readonly Label _err = new() { AutoSize = true, ForeColor = Color.FromArgb(230, 110, 100) };
-    readonly Label _find = new() { AutoSize = true, Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 0, 3, 2) };
+    readonly Label _err = new() { AutoSize = true, ForeColor = Theme.Error };
+    readonly Label _find = new() { AutoSize = true, Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 0, 3, 2) };
     readonly AppConfig _cfg;
     readonly List<CharacterEntry> _chars;
 
@@ -325,10 +373,10 @@ sealed class TimerDialog : Form
     };
 
     /// <summary>Every raid locks you out for 2 days 18 hours after you take the end reward (DDO wiki, "Raid", Dec 2026).</summary>
-    const int RaidLockout = (2 * 24 + 18) * 60;
+    internal const int RaidLockout = (2 * 24 + 18) * 60;
 
     /// <summary>All raids listed on the DDO wiki "Raid" page, Dec 2026. Heroic Tempest's Spine is left out: it has no timer.</summary>
-    static readonly string[] Raids =
+    internal static readonly string[] Raids =
     {
         "A Vision of Destruction", "Ascension Chamber", "Caught in the Web", "Defiler of the Just", "Den of Vipers",
         "Fire on Thunder Peak", "Fire Over Morgrave", "Hound of Xoriat", "Hunt or Be Hunted", "Killing Time",
@@ -336,10 +384,13 @@ sealed class TimerDialog : Form
         "Legendary Vision of Destruction", "Old Baba's Hut", "Plane of Night", "Project Nemesis", "Relentless",
         "Riding the Storm Out", "Skeletons in the Closet", "Temple of the Deathwyrm", "Terror of the Demon Lords",
         "The Chronoscope", "The Chronoscope (Legendary)", "The Codex and the Shroud", "The Curse of Strahd",
-        "The Dryad and the Demigod", "The Fall of Truth", "The Lord of Blades", "The Mark of Death", "The Master Artificer",
+        "The Dryad and the Demigod", "The Fall of Truth", "The Legendary Shroud", "The Lord of Blades", "The Mark of Death", "The Master Artificer",
         "The Reaver's Fate", "The Shroud", "The Titan Awakes", "The Twilight Forge", "The Vault of Night",
         "Threats Old and New", "Too Hot to Handle", "Tower of Despair", "Zawabi's Revenge",
     };
+
+    /// <summary>Every raid A to Z (ignoring "The").</summary>
+    public static IEnumerable<string> AllRaids() => Raids.OrderBy(SortKey, StringComparer.OrdinalIgnoreCase);
 
     static string SortKey(string s) => s.StartsWith("The ") ? s[4..] : s.StartsWith("A ") ? s[2..] : s;
 
@@ -364,7 +415,7 @@ sealed class TimerDialog : Form
         g.Controls.Add(Ui.Lbl("Time left"), 0, 2); g.Controls.Add(len, 1, 2);
         var note = new Label
         {
-            AutoSize = true, MaximumSize = new Size(380, 0), Tag = "muted", Font = Theme.Small, Margin = new Padding(3, 4, 3, 4),
+            AutoSize = true, MaximumSize = new Size(380, 0), Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 4, 3, 4),
             Text = "Pick from the list, or type part of a raid name to jump to it. A raid locks you out for 2 days 18 hours after you take the end reward; if you start the timer later, enter the time /quest shows. Lengths you change are remembered per name.",
         };
         g.Controls.Add(note, 1, 3);
@@ -376,9 +427,7 @@ sealed class TimerDialog : Form
 
         foreach (var c in _chars) _char.Items.Add($"{c.DisplayName}  ({cfg.FindAccount(c.AccountId)?.Username ?? "?"})");
         _char.SelectedIndex = Math.Max(0, _chars.FindIndex(c => c.Id == characterId));
-        // Every raid A to Z (ignoring "The").
-        var raids = Raids.OrderBy(SortKey, StringComparer.OrdinalIgnoreCase);
-        foreach (var n in raids) _name.Items.Add(n);
+        foreach (var n in AllRaids()) _name.Items.Add(n);
         _name.JumpAsYouType = true;
         _name.MaxDropDownItems = 14;
         _name.SelectedIndexChanged += (_, _) => FillLength();

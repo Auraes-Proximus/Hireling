@@ -7,9 +7,10 @@
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Hireling</AssemblyName>
     <RootNamespace>DDOLauncher</RootNamespace>
-    <Version>0.15.1</Version>
+    <Version>0.22.2</Version>
     <Product>Hireling</Product>
     <Description>Multi-account launcher for Dungeons &amp; Dragons Online</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

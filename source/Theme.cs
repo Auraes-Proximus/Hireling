@@ -3,29 +3,99 @@ using System.Runtime.InteropServices;
 
 namespace DDOLauncher;
 
-/// <summary>Modern dark theme: charcoal surfaces, warm gold accent, crimson for the main action.</summary>
+/// <summary>The look: colours of the chosen theme (see Palette.cs), fonts and shared drawing.</summary>
 static class Theme
 {
-    public static readonly Color Back = Color.FromArgb(19, 20, 24);
-    public static readonly Color Surface = Color.FromArgb(29, 31, 37);     // cards
-    public static readonly Color Field = Color.FromArgb(38, 41, 49);       // inputs, buttons
-    public static readonly Color FieldHover = Color.FromArgb(48, 52, 62);
-    public static readonly Color Border = Color.FromArgb(56, 60, 71);
-    public static readonly Color Text = Color.FromArgb(236, 234, 230);
-    public static readonly Color Muted = Color.FromArgb(150, 156, 168);
-    public static readonly Color Gold = Color.FromArgb(222, 175, 70);
-    public static readonly Color Crimson = Color.FromArgb(176, 38, 34);
-    public static readonly Color CrimsonHot = Color.FromArgb(204, 56, 46);
-    public static readonly Color RowAlt = Color.FromArgb(33, 35, 42);
-    public static readonly Color Select = Color.FromArgb(64, 54, 32);
-    public static readonly Color Good = Color.FromArgb(110, 190, 120);
+    /// <summary>The colours in use. Everything below reads from it, so painting code always gets the current theme.</summary>
+    public static Palette Current { get; private set; } = Palette.All[0];
+
+    public static Color Back => Current.Back;
+    public static Color Surface => Current.Surface;     // cards
+    public static Color Field => Current.Field;         // inputs, buttons
+    public static Color FieldHover => Current.FieldHover;
+    public static Color Border => Current.Border;
+    public static Color Text => Current.Text;
+    public static Color Muted => Current.Muted;
+    public static Color Disabled => Current.Disabled;
+    /// <summary>The accent. Gold in the default theme, blue, green and so on in others.</summary>
+    public static Color Gold => Current.Accent;
+    /// <summary>The main button. Crimson in the default theme.</summary>
+    public static Color Crimson => Current.Primary;
+    public static Color CrimsonHot => Current.PrimaryHot;
+    public static Color RowAlt => Current.RowAlt;
+    public static Color Select => Current.Select;
+    public static Color LogBack => Current.LogBack;
+    public static Color Good => Current.Good;
+    public static Color Warn => Current.Warn;
+    public static Color Bad => Current.Bad;
+    public static Color Error => Current.Error;
+    /// <summary>Accent and text for drawing over the game or the layout preview, which are dark in every theme.</summary>
+    public static Color Glow => Current.Glow;
+    public static readonly Color GlowText = Color.FromArgb(236, 234, 230);
+
+    /// <summary>Switches theme, recolouring every open window straight away.</summary>
+    public static void Use(string? id)
+    {
+        var next = Palette.Find(id);
+        if (next == Current) return;
+        var old = Current;
+        var forms = Application.OpenForms.Cast<Form>().ToList();
+        // Read all the colours first: a control with no colour of its own reports its parent's.
+        var changes = new List<Action>();
+        foreach (var f in forms) Recolor(f, old, next, changes);
+        Current = next;
+        foreach (var change in changes) change();
+        foreach (var f in forms) { PaintTitleBar(f); f.Invalidate(true); }
+    }
+
+    /// <summary>The same role in the new theme, or null if the colour isn't one of the theme's.</summary>
+    static Color? Swap(Color c, Palette a, Palette b)
+    {
+        int v = c.ToArgb();
+        (Color From, Color To)[] roles =
+        {
+            (a.Back, b.Back), (a.Surface, b.Surface), (a.Field, b.Field), (a.LogBack, b.LogBack), (a.Border, b.Border),
+            (a.Text, b.Text), (a.Muted, b.Muted), (a.Accent, b.Accent), (a.Good, b.Good), (a.Bad, b.Bad), (a.Error, b.Error),
+        };
+        foreach (var (from, to) in roles) if (from.ToArgb() == v) return to;
+        return null;
+    }
+
+    static void Recolor(Control c, Palette a, Palette b, List<Action> changes)
+    {
+        if (c is Card card)
+        {
+            if (Swap(card.Fill, a, b) is { } fill) changes.Add(() => card.Fill = fill);
+            if (Swap(card.Stroke, a, b) is { } stroke) changes.Add(() => card.Stroke = stroke);
+        }
+        else if (Swap(c.BackColor, a, b) is { } back) changes.Add(() => c.BackColor = back);
+        if (Swap(c.ForeColor, a, b) is { } fore) changes.Add(() => c.ForeColor = fore);
+        if (c is DarkComboBox combo) changes.Add(combo.StyleList);
+        else if (c is TextBox { Multiline: true } or ListView or ListBox or ScrollableControl { AutoScroll: true })
+            changes.Add(() => { if (c.IsHandleCreated) DarkScroll(c.Handle); });
+        if (c.ContextMenuStrip is { } menu) RecolorMenu(menu, a, b, changes);
+        foreach (Control child in c.Controls) Recolor(child, a, b, changes);
+    }
+
+    static void RecolorMenu(ToolStrip menu, Palette a, Palette b, List<Action> changes)
+    {
+        if (Swap(menu.BackColor, a, b) is { } back) changes.Add(() => menu.BackColor = back);
+        if (Swap(menu.ForeColor, a, b) is { } fore) changes.Add(() => menu.ForeColor = fore);
+        foreach (ToolStripItem item in menu.Items)
+        {
+            if (Swap(item.ForeColor, a, b) is { } text) changes.Add(() => item.ForeColor = text);
+            if (item is ToolStripDropDownItem { HasDropDownItems: true } sub) RecolorMenu(sub.DropDown, a, b, changes);
+        }
+    }
 
     public static readonly Font Body = new("Segoe UI", 9.75f);
     public static readonly Font BodyBold = new("Segoe UI Semibold", 9.75f);
     public static readonly Font Heading = new("Segoe UI Semibold", 10.5f);
     public static readonly Font Small = new("Segoe UI Semibold", 8.25f);
-    public static readonly Font Title = new("Georgia", 19f, FontStyle.Bold);
-    public static readonly Font Subtitle = new("Segoe UI", 9.75f, FontStyle.Italic);
+    public static readonly Font Title = new("Georgia", 15.5f, FontStyle.Bold);
+    public static readonly Font PageTitle = new("Segoe UI Semibold", 14f);
+    /// <summary>Explanations under a setting. Regular weight: whole sentences in Small look heavy.</summary>
+    public static readonly Font Note = new("Segoe UI", 9f);
     public static readonly Font Big = new("Segoe UI Semibold", 11.5f);
     public static readonly Font Mono = new("Consolas", 9f);
 
@@ -52,13 +122,37 @@ static class Theme
             case ComboBox c: c.BackColor = Field; c.ForeColor = Text; c.FlatStyle = FlatStyle.Flat; break;
             case NumericUpDown n: n.BackColor = Field; n.ForeColor = Text; n.BorderStyle = BorderStyle.None; break;
             case ListView lv: lv.BackColor = Surface; lv.ForeColor = Text; lv.BorderStyle = BorderStyle.None; DarkScroll(lv); break;
-            case ListBox lb: lb.BackColor = Surface; lb.ForeColor = Text; DarkScroll(lb); break;
+            case ListBox lb: lb.BackColor = Surface; lb.ForeColor = Text; DarkScroll(lb); StyleListBox(lb); break;
             case Label l when l.Tag as string == "muted": l.ForeColor = Muted; break;
-            case Label l when l.Tag as string == "heading": l.ForeColor = Gold; l.Font = Heading; break;
+            case Label l when l.Tag as string == "heading": l.ForeColor = Text; l.Font = Heading; break;
             case Label l: l.ForeColor = Text; break;
         }
         if (root is ScrollableControl { AutoScroll: true }) DarkScroll(root);
         foreach (Control c in root.Controls) Apply(c);
+    }
+
+    /// <summary>Rows in the theme's colours instead of Windows' blue highlight.</summary>
+    static void StyleListBox(ListBox lb)
+    {
+        if (lb.DrawMode != DrawMode.Normal) return;
+        lb.DrawMode = DrawMode.OwnerDrawFixed;
+        lb.ItemHeight = Body.Height + 9;
+        lb.DrawItem += (_, e) =>
+        {
+            using (var bg = new SolidBrush(Surface)) e.Graphics.FillRectangle(bg, e.Bounds);
+            if (e.Index < 0) return;
+            if ((e.State & DrawItemState.Selected) != 0)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var row = e.Bounds; row.Inflate(-1, -1);
+                using var sel = new SolidBrush(Select);
+                using var path = Round(row, 5);
+                e.Graphics.FillPath(sel, path);
+            }
+            var r = e.Bounds; r.Inflate(-7, 0);
+            TextRenderer.DrawText(e.Graphics, lb.GetItemText(lb.Items[e.Index]), Body, r, Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
     }
 
     /// <summary>The colour behind a control: the nearest card's fill or solid parent background.</summary>
@@ -72,7 +166,7 @@ static class Theme
         return Back;
     }
 
-    /// <summary>Dark scrollbars (Windows 10 1809+ and Windows 11); harmless elsewhere.</summary>
+    /// <summary>Scrollbars to match the theme (Windows 10 1809+ and Windows 11); harmless elsewhere.</summary>
     public static void DarkScroll(Control c)
     {
         if (c.IsHandleCreated) DarkScroll(c.Handle);
@@ -82,7 +176,7 @@ static class Theme
     public static void DarkScroll(IntPtr hwnd)
     {
         if (!DarkSupported) return;
-        try { AllowDarkModeForWindow(hwnd, true); SetWindowTheme(hwnd, "DarkMode_Explorer", null); } catch { }
+        try { AllowDarkModeForWindow(hwnd, !Current.Light); SetWindowTheme(hwnd, Current.Light ? "Explorer" : "DarkMode_Explorer", null); } catch { }
     }
 
     static bool DarkSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763);
@@ -100,21 +194,24 @@ static class Theme
 
     public static void DarkTitleBar(Form f)
     {
-        f.HandleCreated += (_, _) =>
+        f.HandleCreated += (_, _) => PaintTitleBar(f);
+    }
+
+    static void PaintTitleBar(Form f)
+    {
+        if (!f.IsHandleCreated || f.FormBorderStyle == FormBorderStyle.None) return;
+        try
         {
-            try
-            {
-                int on = 1;
-                DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int));          // dark mode
-                int round = 2;
-                DwmSetWindowAttribute(f.Handle, 33, ref round, sizeof(int));       // rounded corners (Win11)
-                int caption = ColorTranslator.ToWin32(Back);
-                DwmSetWindowAttribute(f.Handle, 35, ref caption, sizeof(int));     // caption colour (Win11)
-                int border = ColorTranslator.ToWin32(Border);
-                DwmSetWindowAttribute(f.Handle, 34, ref border, sizeof(int));      // border colour (Win11)
-            }
-            catch { }
-        };
+            int on = Current.Light ? 0 : 1;
+            DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int));          // dark mode
+            int round = 2;
+            DwmSetWindowAttribute(f.Handle, 33, ref round, sizeof(int));       // rounded corners (Win11)
+            int caption = ColorTranslator.ToWin32(Back);
+            DwmSetWindowAttribute(f.Handle, 35, ref caption, sizeof(int));     // caption colour (Win11)
+            int border = ColorTranslator.ToWin32(Border);
+            DwmSetWindowAttribute(f.Handle, 34, ref border, sizeof(int));      // border colour (Win11)
+        }
+        catch { }
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -163,8 +260,11 @@ static class Theme
         g.Restore(state);
     }
 
-    /// <summary>Owner-draw a ListView: clean headers, soft stripes, gold selection, rounded checkboxes.</summary>
-    public static void StyleListView(ListView lv)
+    /// <summary>Owner-draw a ListView: clean headers, thin lines between rows, tinted selection, rounded checkboxes.</summary>
+    /// <param name="badge">Cells that get a coloured badge or dot instead of plain text.</param>
+    /// <param name="paint">Draws a cell itself and returns true, or returns false to leave it to us.</param>
+    /// <param name="fitLast">Share the list's width between its columns. Off when the page lays its columns out itself.</param>
+    public static void StyleListView(ListView lv, Func<ListViewItem, int, Badge?>? badge = null, Func<Graphics, ListViewItem, int, Rectangle, Color, bool>? paint = null, bool fitLast = true)
     {
         lv.OwnerDraw = true;
         lv.DrawColumnHeader += (_, e) =>
@@ -174,17 +274,19 @@ static class Theme
             using var line = new Pen(Border);
             e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             var r = e.Bounds; r.Inflate(-8, 0);
+            if (r.Width <= 0) return;   // a hidden column
             if (e.ColumnIndex == 0 && lv.CheckBoxes) r = new Rectangle(r.X + 24, r.Y, r.Width - 24, r.Height);
-            TextRenderer.DrawText(e.Graphics, e.Header?.Text?.ToUpperInvariant(), Small, r, Muted,
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text, Small, r, Muted,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         };
         lv.DrawItem += (_, e) => e.DrawDefault = false;
         lv.DrawSubItem += (_, e) =>
         {
-            if (e.Item == null || e.SubItem == null) return;
+            if (e.Item == null || e.SubItem == null || e.Bounds.Width <= 0) return;
             var g = e.Graphics;
             var selected = e.Item.Selected;
-            using (var bg = new SolidBrush(e.ItemIndex % 2 == 1 ? RowAlt : Surface)) g.FillRectangle(bg, e.Bounds);
+            using (var bg = new SolidBrush(Surface)) g.FillRectangle(bg, e.Bounds);
+            using (var line = new Pen(Field)) g.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             if (selected)
             {
                 // one rounded highlight across the whole row, clipped to this cell
@@ -205,25 +307,52 @@ static class Theme
                 r = new Rectangle(box.Right + 8, r.Y, r.Width - (box.Right + 8 - r.X), r.Height);
             }
             else r.Inflate(-8, 0);
+            if (badge?.Invoke(e.Item, e.ColumnIndex) is { } mark) { Badges.Draw(g, mark, r, selected ? Text : Muted); return; }
+            if (paint?.Invoke(g, e.Item, e.ColumnIndex, r, selected ? Text : Muted) == true) return;
             var text = e.SubItem.Text;
-            var color = e.ColumnIndex == 0 ? (e.Item.Checked ? Gold : Text) : (text.StartsWith('●') ? Good : (selected ? Text : Muted));
+            var color = e.ColumnIndex == 0 ? Text : (text.StartsWith('●') ? Good : (selected ? Text : Muted));
             TextRenderer.DrawText(g, text, e.ColumnIndex == 0 ? BodyBold : Body, r, color,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         };
         lv.ItemChecked += (_, e) => lv.Invalidate(e.Item.Bounds);
         lv.SelectedIndexChanged += (_, _) => lv.Invalidate();
 
+        // Columns share the list's width in the proportions they were given, or that you drag them to.
+        int[] share = Array.Empty<int>(); bool fitting = false;
         void Fit()
         {
-            if (lv.Columns.Count == 0) return;
-            var others = lv.Columns.Cast<ColumnHeader>().Take(lv.Columns.Count - 1).Sum(c => c.Width);
-            lv.Columns[lv.Columns.Count - 1].Width = Math.Max(80, lv.ClientSize.Width - others);
+            int n = lv.Columns.Count, w = lv.ClientSize.Width;
+            if (n == 0 || w < 50 || fitting) return;
+            if (share.Length != n) share = lv.Columns.Cast<ColumnHeader>().Select(c => Math.Max(1, c.Width)).ToArray();
+            fitting = true;
+            long sum = share.Sum(); int left = w;
+            for (int i = 0; i < n; i++)
+            {
+                int cw = i == n - 1 ? left : (int)(w * (long)share[i] / sum);
+                left -= cw;
+                if (lv.Columns[i].Width != cw) lv.Columns[i].Width = cw;
+            }
+            fitting = false;
         }
-        lv.Resize += (_, _) => Fit();
-        lv.HandleCreated += (_, _) => Fit();
-        lv.ColumnWidthChanged += (_, e) => { if (e.ColumnIndex < lv.Columns.Count - 1) Fit(); };
+        if (fitLast)
+        {
+            lv.Resize += (_, _) => Fit();
+            lv.HandleCreated += (_, _) => Fit();
+            lv.ColumnWidthChanged += (_, e) =>
+            {
+                if (fitting || !lv.IsHandleCreated || e.ColumnIndex >= lv.Columns.Count - 1) return;
+                share = Array.Empty<int>();
+                // Dragging one column only takes from, or gives to, the last one.
+                fitting = true;
+                int others = lv.Columns.Cast<ColumnHeader>().Take(lv.Columns.Count - 1).Sum(c => c.Width);
+                lv.Columns[lv.Columns.Count - 1].Width = Math.Max(60, lv.ClientSize.Width - others);
+                fitting = false;
+            };
+        }
         typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(lv, true);
-        lv.SmallImageList = new ImageList { ImageSize = new Size(1, 34) }; // taller rows
+        var rows = new ImageList { ImageSize = new Size(1, 34) }; // taller rows
+        lv.SmallImageList = rows;
+        lv.Disposed += (_, _) => rows.Dispose();
     }
 
     public static void DrawCheck(Graphics g, Rectangle box, bool on)
@@ -235,7 +364,7 @@ static class Theme
         using (var p = new Pen(on ? Gold : Border, 1.2f)) g.DrawPath(p, path);
         if (on)
         {
-            using var tick = new Pen(Color.FromArgb(30, 24, 12), 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            using var tick = new Pen(Current.OnAccent, 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             float s = box.Width / 16f;
             g.DrawLines(tick, new[] { new PointF(box.X + 4 * s, box.Y + 8.5f * s), new PointF(box.X + 7 * s, box.Y + 11.5f * s), new PointF(box.X + 12.5f * s, box.Y + 5 * s) });
         }
@@ -271,7 +400,7 @@ sealed class PartyListView : HintListView
     }
 }
 
-/// <summary>Rounded, flat button. Primary = crimson call to action; Quiet = outline for lesser actions; IsTab = navigation pill.
+/// <summary>Rounded, flat button. Primary = crimson call to action; Quiet = outline for lesser actions; IsTab = navigation pill; IsSide = a line in the sidebar.
 /// Glyph adds an icon from the Windows icon font; with no Text it becomes a square icon button.</summary>
 sealed class RoundButton : Button
 {
@@ -281,6 +410,9 @@ sealed class RoundButton : Button
     public bool Quiet { get; set; }
     public bool Active { get; set; }
     public bool IsTab { get; set; }
+    public bool IsSide { get; set; }
+    /// <summary>A small arrow at the right: pressing it opens a menu.</summary>
+    public bool DropArrow { get; set; }
     public string? Glyph { get => _glyph; set { _glyph = value; Invalidate(); } }
 
     Font GlyphFont => Icons.Font(Font.SizeInPoints * 0.95f);
@@ -293,11 +425,13 @@ sealed class RoundButton : Button
     {
         var t = string.IsNullOrEmpty(text) ? Size.Empty : TextRenderer.MeasureText(text, Font);
         int gw = GlyphWidth;
-        int w = Padding.Horizontal + t.Width + gw + (gw > 0 && t.Width > 0 ? 8 : 0);
+        int w = Padding.Horizontal + t.Width + gw + (gw > 0 && t.Width > 0 ? 8 : 0) + (DropArrow ? ArrowWidth : 0);
         int h = Math.Max(t.Height, Font.Height) + Padding.Vertical;
         if (t.Width == 0) w = Math.Max(h, minimum.Height);
         return new Size(Math.Max(w, minimum.Width), Math.Max(h, minimum.Height));
     }
+
+    int ArrowWidth => Font.Height;
 
     public RoundButton()
     {
@@ -318,6 +452,28 @@ sealed class RoundButton : Button
     protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    void PaintSide(Graphics g)
+    {
+        var r = new RectangleF(0.5f, 2.5f, Width - 1.5f, Height - 5.5f);
+        var fill = Active ? Theme.Field : _hover ? Theme.Surface : Color.Transparent;
+        using (var path = Theme.Round(r, 8))
+        {
+            if (fill.A > 0) { using var b = new SolidBrush(fill); g.FillPath(b, path); }
+            if (Focused && ShowFocusCues) { using var p = new Pen(Theme.Gold); g.DrawPath(p, path); }
+        }
+        var ink = Active || _hover ? Theme.Text : Theme.Muted;
+        bool bare = string.IsNullOrEmpty(Text);
+        int gw = GlyphWidth, x = bare ? (Width - gw) / 2 : 12;
+        TextRenderer.DrawText(g, Glyph, GlyphFont, new Rectangle(x, 0, gw + 2, Height), Active ? Theme.Gold : ink,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        if (!bare)
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(12 + Font.Height + 9, 0, Width - 12 - Font.Height - 9, Height), ink,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+    }
+
     static Color ParentBack(Control c)
     {
         for (var p = c.Parent; p != null; p = p.Parent)
@@ -333,11 +489,12 @@ sealed class RoundButton : Button
         var g = e.Graphics;
         g.Clear(ParentBack(this));
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (IsSide) { PaintSide(g); return; }
         var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         Color fill, border, text;
         if (Primary)
         {
-            fill = !Enabled ? Color.FromArgb(64, 40, 42) : _down ? Theme.Crimson : _hover ? Theme.CrimsonHot : Theme.Crimson;
+            fill = !Enabled ? Theme.Current.PrimaryOff : _down ? Theme.Crimson : _hover ? Theme.CrimsonHot : Theme.Crimson;
             border = Color.Transparent;
             text = Enabled ? Color.White : Theme.Muted;
         }
@@ -345,25 +502,30 @@ sealed class RoundButton : Button
         {
             fill = Active ? Theme.Field : _hover ? Theme.Surface : Color.Transparent;
             border = Color.Transparent;
-            text = Active ? Theme.Gold : _hover ? Theme.Text : Theme.Muted;
+            text = Active || _hover ? Theme.Text : Theme.Muted;
         }
         else if (Quiet)
         {
             fill = !Enabled ? Color.Transparent : _down ? Theme.Field : _hover ? Theme.Surface : Color.Transparent;
             border = Enabled ? (_hover ? Theme.Muted : Theme.Border) : Theme.Surface;
-            text = !Enabled ? Color.FromArgb(95, 100, 110) : _hover ? Theme.Text : Theme.Muted;
+            text = !Enabled ? Theme.Disabled : _hover ? Theme.Text : Theme.Muted;
         }
         else
         {
             fill = !Enabled ? Theme.Surface : _down ? Theme.Border : _hover ? Theme.FieldHover : Theme.Field;
             border = Enabled ? Theme.Border : Theme.Surface;
-            text = Enabled ? Theme.Text : Color.FromArgb(95, 100, 110);
+            text = Enabled ? Theme.Text : Theme.Disabled;
         }
         using (var path = Theme.Round(r, 8))
         {
             if (fill.A > 0) { using var b = new SolidBrush(fill); g.FillPath(b, path); }
+            if (Focused && ShowFocusCues) border = Primary ? Theme.Text : Theme.Gold;
             if (border.A > 0) { using var p = new Pen(border); g.DrawPath(p, path); }
         }
+        if (DropArrow)
+            TextRenderer.DrawText(g, Icons.ChevronDown, Icons.Font(Font.SizeInPoints * 0.75f), new Rectangle(Width - Padding.Right - ArrowWidth + 4, 0, ArrowWidth, Height), text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        int room = Width - (DropArrow ? ArrowWidth : 0);
         if (IsTab && Active)
         {
             using var gold = new SolidBrush(Theme.Gold);
@@ -372,13 +534,13 @@ sealed class RoundButton : Button
         }
         if (Glyph == null)
         {
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, room, Height), text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             return;
         }
         int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width;
         int gw = GlyphWidth, gap = tw > 0 ? 8 : 0;
-        int x = (Width - (gw + gap + tw)) / 2;
-        var glyphColor = Primary || !Enabled ? text : IsTab ? text : Active ? Theme.Gold : (_hover ? Theme.Gold : (Quiet ? Theme.Muted : Theme.Gold));
+        int x = (room - (gw + gap + tw)) / 2;
+        var glyphColor = !Primary && Enabled && Active ? Theme.Gold : text;
         TextRenderer.DrawText(g, Glyph, GlyphFont, new Rectangle(x, 0, gw + 2, Height - (IsTab ? 2 : 0)), glyphColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         if (tw > 0)
@@ -422,10 +584,11 @@ class Card : Panel
     /// <summary>Wraps a borderless TextBox/NumericUpDown in a rounded input well.</summary>
     public static Card Field(Control inner, int width = 0)
     {
-        var c = new Card { Fill = Theme.Field, Radius = 7, Padding = new Padding(9, 7, 9, 4), Height = 32, Margin = new Padding(3) };
+        var c = new Card { Fill = Theme.Field, Radius = 7, Padding = new Padding(9, 7, 9, 4), Height = Theme.Body.Height + 15, Margin = new Padding(3) };
         if (width > 0) c.Width = width; else c.Dock = DockStyle.Fill;
         inner.Dock = DockStyle.Fill;
         inner.Margin = Padding.Empty;
+        if (inner is TextBox { Multiline: false } t) t.AutoSize = false;   // the whole well, so tails of letters like g aren't cut off
         c.Controls.Add(inner);
         inner.GotFocus += (_, _) => { c.Stroke = Theme.Gold; c.Invalidate(); };
         inner.LostFocus += (_, _) => { c.Stroke = Theme.Border; c.Invalidate(); };
@@ -463,34 +626,7 @@ sealed class DarkCheckBox : CheckBox
     }
 }
 
-/// <summary>Header banner with the lantern emblem and title.</summary>
-sealed class Banner : Panel
-{
-    public Banner()
-    {
-        Dock = DockStyle.Top; Height = 74; DoubleBuffered = true;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.Clear(Theme.Back);
-        using (var glow = new GraphicsPath())
-        {
-            glow.AddEllipse(-60, -80, 320, 220);
-            using var pb = new PathGradientBrush(glow) { CenterColor = Color.FromArgb(45, 61, 139, 255), SurroundColors = new[] { Color.FromArgb(0, Theme.Back) } };
-            g.FillPath(pb, glow);
-        }
-        Theme.DrawLantern(g, new RectangleF(18, 12, 50, 50));
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var gold = new SolidBrush(Theme.Gold);
-        using var muted = new SolidBrush(Theme.Muted);
-        g.DrawString("Hireling", Theme.Title, gold, 80, 11);
-        g.DrawString("Gather your party  ·  tools for DDO adventurers", Theme.Subtitle, muted, 83, 43);
-    }
-}
-
-/// <summary>Dark colours for context menus.</summary>
+/// <summary>Theme colours for context menus.</summary>
 sealed class DarkMenuColors : ProfessionalColorTable
 {
     public override Color ToolStripDropDownBackground => Theme.Surface;
@@ -504,11 +640,11 @@ sealed class DarkMenuColors : ProfessionalColorTable
     public override Color SeparatorLight => Theme.Surface;
 }
 
-/// <summary>Small at-a-glance server light: green = up, amber = queue/full, red = down, grey = closed/unknown.</summary>
+/// <summary>A server's state, as a line in the sidebar (or only its light when that's narrow): green = up, amber = queue/full, red = down, grey = closed/unknown.</summary>
 sealed class ServerLight : Control
 {
     readonly ToolTip _tip = new() { InitialDelay = 200, AutoPopDelay = 20000 };
-    Color _dot = Theme.Muted;
+    Func<Color> _dot = () => Theme.Muted;   // looked up when painting, so it follows the theme
     string _label = "Checking...";
     string _prefix = "";
 
@@ -521,7 +657,7 @@ sealed class ServerLight : Control
     public ServerLight()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Cursor = Cursors.Hand; Font = Theme.Body;
+        Cursor = Cursors.Hand; Font = Theme.Body; Dock = DockStyle.Top; Height = Font.Height + 12;
         SetLabel("Checking servers...");
         _tip.SetToolTip(this, ClickHint);
     }
@@ -529,27 +665,27 @@ sealed class ServerLight : Control
     void SetLabel(string text)
     {
         _label = text;
-        Width = TextRenderer.MeasureText(_label, Font).Width + 34 + 18;
+        AccessibleName = text;
         Invalidate();
     }
 
-    public void SetChecking() { _dot = Theme.Muted; SetLabel(_prefix == "" ? "Checking..." : _prefix + ": checking..."); }
+    public void SetChecking() { _dot = () => Theme.Muted; SetLabel(_prefix == "" ? "Checking..." : _prefix + ": checking..."); }
 
     public void SetUnknown(string why)
     {
         if (InvokeRequired) { BeginInvoke(() => SetUnknown(why)); return; }
-        _dot = Theme.Muted; SetLabel(why); _tip.SetToolTip(this, why + "\n" + ClickHint);
+        _dot = () => Theme.Muted; SetLabel(why); _tip.SetToolTip(this, why + "\n" + ClickHint);
     }
 
     public void SetHealth(WorldHealth? main, IEnumerable<WorldHealth> all)
     {
         if (InvokeRequired) { BeginInvoke(() => SetHealth(main, all)); return; }
-        static (Color, string) Look(WorldHealth h) => h.State switch
+        static (Func<Color>, string) Look(WorldHealth h) => h.State switch
         {
-            WorldState.Up => (Theme.Good, "online"),
-            WorldState.Busy => (Theme.Gold, h.Queue > 0 ? $"queue {h.Queue}" : "busy"),
-            WorldState.Locked => (Theme.Muted, "closed"),
-            _ => (Color.FromArgb(220, 70, 60), "offline"),
+            WorldState.Up => (() => Theme.Good, "online"),
+            WorldState.Busy => (() => Theme.Warn, h.Queue > 0 ? $"queue {h.Queue}" : "busy"),
+            WorldState.Locked => (() => Theme.Muted, "closed"),
+            _ => (() => Theme.Bad, "offline"),
         };
         if (main == null) { SetUnknown("No servers found"); return; }
         var (c, word) = Look(main);
@@ -559,22 +695,36 @@ sealed class ServerLight : Control
         Invalidate();
     }
 
+    bool _compact, _hover;
+    public bool Compact { get => _compact; set { if (_compact != value) { _compact = value; Invalidate(); } } }
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
     protected override void OnPaint(PaintEventArgs e)
     {
+        const TextFormatFlags Line = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         var g = e.Graphics;
-        g.Clear(Parent?.BackColor is { A: 255 } pb ? pb : Theme.Back);
+        g.Clear(Theme.ParentFill(this));
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var textSize = TextRenderer.MeasureText(_label, Font);
-        int pillW = textSize.Width + 34, pillH = 28;
-        var pill = new RectangleF(Width - pillW - 14, (Height - pillH) / 2f, pillW, pillH);
-        using (var path = Theme.Round(pill, pillH / 2f))
-        using (var b = new SolidBrush(Theme.Surface))
-        using (var p = new Pen(Theme.Border))
-        { g.FillPath(b, path); g.DrawPath(p, path); }
-        var dot = new RectangleF(pill.X + 11, pill.Y + pillH / 2f - 5, 10, 10);
-        using (var glow = new SolidBrush(Color.FromArgb(60, _dot))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
-        using (var b = new SolidBrush(_dot)) g.FillEllipse(b, dot);
-        TextRenderer.DrawText(g, _label, Font, new Rectangle((int)(pill.X + 27), (int)pill.Y, textSize.Width + 4, pillH), Theme.Text,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        if (_hover)
+        {
+            using var b = new SolidBrush(Theme.Surface);
+            using var path = Theme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 7);
+            g.FillPath(b, path);
+        }
+        var dot = new RectangleF(_compact ? Width / 2f - 5 : 14, Height / 2f - 5, 10, 10);
+        using (var glow = new SolidBrush(Color.FromArgb(60, _dot()))) g.FillEllipse(glow, RectangleF.Inflate(dot, 3, 3));
+        using (var b = new SolidBrush(_dot())) g.FillEllipse(b, dot);
+        if (_compact) return;
+        // "Shadowdale: online" becomes the name on the left and its state on the right.
+        int cut = _label.IndexOf(": ", StringComparison.Ordinal), x = 12 + Font.Height + 9, right = Width - 10;
+        if (cut > 0)
+        {
+            var state = _label[(cut + 2)..];
+            int w = TextRenderer.MeasureText(state, Font, Size.Empty, Line & ~TextFormatFlags.EndEllipsis).Width + 2;
+            TextRenderer.DrawText(g, state, Font, new Rectangle(right - w, 0, w, Height), Theme.Muted, Line);
+            right -= w + 6;
+        }
+        TextRenderer.DrawText(g, cut > 0 ? _label[..cut] : _label, Font, new Rectangle(x, 0, Math.Max(0, right - x), Height), Theme.Text, Line);
     }
 }

@@ -104,6 +104,14 @@ sealed class GhostForm : Form
     RectangleF Px(LayoutElement e) => new(e.X * _screen.Width, e.Y * _screen.Height, e.W * _screen.Width, e.H * _screen.Height);
     void SetPx(LayoutElement e, RectangleF r)
     {
+        // A second version of the same display (see SharedSpots) goes along with it.
+        var old = Px(e);
+        foreach (var t in Shared().Where(p => p.Value.El == e.El).Select(p => new LayoutElement(p.Key)).ToList())
+        {
+            bool sameTop = Math.Abs(t.Y - e.Y) < 0.002f;
+            t.X += (r.X + r.Width / 2 - old.X - old.Width / 2) / _screen.Width;
+            t.Y += (sameTop ? r.Top - old.Top : r.Bottom - old.Bottom) / _screen.Height;
+        }
         e.X = r.X / _screen.Width; e.Y = r.Y / _screen.Height;
         e.W = r.Width / _screen.Width; e.H = r.Height / _screen.Height;
     }
@@ -113,7 +121,14 @@ sealed class GhostForm : Form
     // Asked for on every mouse move and repaint, so it's kept until the layout, "show every window" or an undo changes it.
     // Moving and resizing don't: each item reads its position straight from the layout.
     List<LayoutElement>? _shown;
-    List<LayoutElement> Shown_() => _shown ??= _layout.Elements.Where(IsShownEl).ToList();
+    List<LayoutElement> Shown_()
+    {
+        if (_shown != null) return _shown;
+        _shared = null;
+        return _shown = _layout.Elements.Where(e => IsShownEl(e) && !Shared().ContainsKey(e.El)).ToList();
+    }
+    Dictionary<System.Xml.Linq.XElement, LayoutElement>? _shared;
+    Dictionary<System.Xml.Linq.XElement, LayoutElement> Shared() => _shared ??= _layout.SharedSpots();
 
     LayoutElement? HitTest(Point p) =>
         Shown_().Where(e => Disp(Px(e)).Contains(p)).OrderBy(e => e.IsHotbar ? 0 : 1).ThenBy(e => e.W * e.H).FirstOrDefault();

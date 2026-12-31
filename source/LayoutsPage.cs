@@ -43,7 +43,8 @@ sealed class LayoutPreview : Control
         using (var border = new Pen(Theme.Border, 1)) g.DrawRectangle(border, scr.X, scr.Y, scr.Width, scr.Height);
 
         using var small = new Font(Theme.Body.FontFamily, Math.Max(6.5f, Math.Min(9f, scr.Width / 70f)));
-        var others = Layout.Elements.Where(el => el.W > 0 && el.H > 0 && !el.IsHotbar && (ShowAll || DdoLayout.IsHud(el.Id))).ToList();
+        var shared = Layout.SharedSpots();   // two looks of the same display: draw one
+        var others = Layout.Elements.Where(el => el.W > 0 && el.H > 0 && !el.IsHotbar && !shared.ContainsKey(el.El) && (ShowAll || DdoLayout.IsHud(el.Id))).ToList();
         foreach (var el in others)
         {
             var r = Map(scr, el);
@@ -59,7 +60,8 @@ sealed class LayoutPreview : Control
             using var fill = new SolidBrush(Color.FromArgb(el.Id == "ShortcutsBar" ? 200 : 150, Theme.Glow));
             g.FillRectangle(fill, r);
             using var slot = new Pen(Color.FromArgb(120, 20, 20, 20));
-            if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y, x, r.Bottom); }
+            if (el.IsVertical) { if (r.Height > 40) for (int i = 1; i < 10; i++) { var y = r.Y + r.Height * i / 10; g.DrawLine(slot, r.X, y, r.Right, y); } }
+            else if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y, x, r.Bottom); }
             var n = LayoutElement.HotbarNumber(el.Id);
             if (r.Height >= 7)
                 TextRenderer.DrawText(g, n == 0 ? "Main" : n.ToString(), small, Rectangle.Round(r), Color.FromArgb(20, 20, 20), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
@@ -105,6 +107,7 @@ sealed class LayoutsPage : Panel
         // Column 1: your layouts
         var left = _leftCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(10, 8, 10, 8), Margin = new Padding(0, 0, 8, 0) };
         var leftButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true };
+        leftButtons.Controls.Add(Ui.Btn("Ready-made layouts...", (_, _) => ReadyMade(), glyph: "\uE8A9"));
         leftButtons.Controls.Add(Ui.Btn("New layout...", (_, _) => NewLayout(), glyph: Icons.Add));
         leftButtons.Controls.Add(Ui.IconBtn(Icons.Edit, "Edit this layout in the ghost view", (_, _) => EditSelected()));
         leftButtons.Controls.Add(Ui.IconBtn(Icons.Delete, "Delete this layout", (_, _) => DeleteSelected()));
@@ -208,8 +211,8 @@ sealed class LayoutsPage : Panel
             _source.Text = "";
             _preview.Layout = null;
             _preview.Empty = Directory.Exists(DdoLayout.Folder)
-                ? "No saved layouts yet.\n\nIn game, arrange your UI and type\n/ui layout save MyUI\nthen come back here."
-                : $"Couldn't find your DDO layouts folder:\n{DdoLayout.Folder}\n\nIn game, type /ui layout save MyUI once to create it.";
+                ? "No saved layouts yet.\n\nPress Ready-made layouts... to start from one of ours,\nor arrange your UI in game and type\n/ui layout save MyUI"
+                : $"Couldn't find your DDO layouts folder:\n{DdoLayout.Folder}\n\nPress Ready-made layouts... to start from one of ours,\nor in game type /ui layout save MyUI once to create it.";
             _preview.Invalidate();
             return;
         }
@@ -355,6 +358,31 @@ sealed class LayoutsPage : Panel
         _preview.Layout = layout; _preview.Screen = d.ScreenSize; _preview.Invalidate();
         _log($"New layout \"{d.LayoutName}\": {d.Bars} hotbars, {d.Chats} chat windows" + (from != null ? $", other windows from \"{from.Name}\"." : "."));
         OpenGhost();
+    }
+
+    /// <summary>Pick one of our complete layouts, adjust it, then save it or fine-tune it in the ghost view.</summary>
+    void ReadyMade()
+    {
+        if (_ghost != null) { _ghost.Activate(); return; }
+        // A game that's open tells us its exact size, so those come first.
+        var sizes = WindowTools.GameAreas().Select(a => $"{a.Area.Width}x{a.Area.Height}  ({a.Title}, open now)")
+            .Concat(_screen.Items.Cast<object>().Select(o => o.ToString() ?? "")).ToList();
+        using var d = new ReadyLayoutDialog(sizes, sizes.Count > 0 ? sizes[0] : _screen.Text);
+        if (d.ShowDialog(this) != DialogResult.OK || d.Result is not { } made) return;
+        var size = d.Options.Screen;
+        _keepBuilt = true;
+        try
+        {
+            _screen.Text = $"{size.Width}x{size.Height}";
+            _filling = true; _name.Text = d.LayoutName; _filling = false; _nameEdited = true;
+            _bars.Value = Math.Clamp(d.Options.Bars, (int)_bars.Minimum, (int)_bars.Maximum);
+        }
+        finally { _keepBuilt = false; }
+        _built = made.Layout;
+        _ghostEdited = true;   // so changing options later says it started over
+        _preview.Layout = _built; _preview.Screen = size; _preview.Invalidate();
+        if (d.OpenInGhost) OpenGhost(); else SaveToDdo();
+        if (ReadyLayouts.BeforeLoading(d.Options) is { Length: > 0 } first) _log(first);
     }
 
     /// <summary>From the ghost view: rebuild the layout for a game window's real size.</summary>

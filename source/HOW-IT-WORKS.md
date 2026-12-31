@@ -74,6 +74,9 @@ Hotbars are always the same size in pixels, about 402 × 44, so Hireling can wor
 ### LayoutsPage.cs: the UI Layouts tab
 The screen you see: your layouts list, the options and the preview drawing. It uses LayoutBuilder for the actual work.
 
+### ReadyLayouts.cs and ReadyLayoutDialog.cs: ready-made layouts
+ReadyLayouts builds a whole layout from a few choices (screen size, hotbars, chat windows, where things go), with no saved layout needed. It places one piece at a time, each in the free spot nearest to where it belongs, so nothing covers anything else; if something really doesn't fit, it says so. The styles are the list at the top of the file: to add one, copy a line and change its numbers. Bags, bank and the character sheet aren't in these layouts, so DDO should leave them where they are. ReadyLayoutDialog is the window with the preview.
+
 ### DdoMlImport.cs: importing from DDO-ML
 Reads the old DDO-ML launcher's settings file and copies your accounts, characters and shortcuts into Hireling. DDO-ML scrambled its passwords with a key kept in `ddo-ml.ini`, so this file unscrambles them with that key, then re-protects them the Hireling way.
 

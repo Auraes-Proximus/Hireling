@@ -66,6 +66,10 @@ sealed class DdoLayout
         return list;
     }
 
+    /// <summary>A layout with nothing in it yet. DDO leaves anything a layout doesn't mention where it is.</summary>
+    public static DdoLayout Blank(string name) =>
+        new(XDocument.Parse("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<UI><Version Value=\"1.0\"/><Aliases/><Layouts/></UI>"), name, null);
+
     public DdoLayout Clone(string name) => new(new XDocument(Doc), name, null);
 
     public IEnumerable<LayoutElement> Elements => Doc.Descendants("Element").Select(e => new LayoutElement(e));
@@ -124,11 +128,9 @@ sealed class DdoLayout
         return new LayoutElement(el);
     }
 
-    /// <summary>Lays out the main bar plus (count-1) extra hotbars for a screen of the given size.</summary>
-    public void ArrangeHotbars(Size screen, BarArrangement how, int count)
+    /// <summary>Where the main bar and <paramref name="count"/>-1 more go, in pixels. With <paramref name="maxHeight"/>, stacks taller than that get more columns.</summary>
+    public static List<Rectangle> BarSpots(Size screen, BarArrangement how, int count, int maxHeight = 0)
     {
-        if (how == BarArrangement.KeepMine) return;
-        count = Math.Clamp(count, 1, MaxBars);
         const int gap = 2, margin = 4;
         int cw = MainBarPx.Width, ch = MainBarPx.Height;
         int cols = how switch
@@ -140,7 +142,8 @@ sealed class DdoLayout
         cols = Math.Min(cols, count);
         // Shrink to fewer columns if they won't fit across the screen.
         while (cols > 1 && cols * (cw + gap) + (how == BarArrangement.Split ? screen.Width / 4 : 0) > screen.Width - 2 * margin) cols--;
-        int rows = (count + cols - 1) / cols;
+        // Too tall? Add columns, as long as they fit.
+        while (maxHeight > 0 && (count + cols - 1) / cols * (ch + gap) > maxHeight && cols < count && (cols + 1) * (cw + gap) <= screen.Width - 2 * margin) cols++;
         int blockW = cols * cw + (cols - 1) * gap;
         int splitGap = how == BarArrangement.Split ? Math.Max(gap, Math.Min(screen.Width / 4, screen.Width - blockW - 2 * margin)) : 0;
         int totalW = blockW + splitGap;
@@ -152,16 +155,31 @@ sealed class DdoLayout
         };
         int bottom = screen.Height - margin;
 
+        var spots = new List<Rectangle>();
         for (int i = 0; i < count; i++)
         {
             int row = i / cols, col = i % cols;
             int x = left + col * (cw + gap) + (how == BarArrangement.Split && col >= (cols + 1) / 2 ? splitGap : 0);
             int y = bottom - (row + 1) * ch - row * gap;
             var size = i == 0 ? MainBarPx : BarPx;
+            spots.Add(new Rectangle(x, y + (ch - size.Height), size.Width, size.Height));
+        }
+        return spots;
+    }
+
+    /// <summary>Lays out the main bar plus (count-1) extra hotbars for a screen of the given size.</summary>
+    public void ArrangeHotbars(Size screen, BarArrangement how, int count)
+    {
+        if (how == BarArrangement.KeepMine) return;
+        count = Math.Clamp(count, 1, MaxBars);
+        const int gap = 2, margin = 4;
+        var spots = BarSpots(screen, how, count);
+        for (int i = 0; i < count; i++)
+        {
             var e = Bar(i);
             if (e.IsVertical) continue;   // an upright bar keeps the spot you gave it
-            e.W = (float)size.Width / screen.Width; e.H = (float)size.Height / screen.Height;
-            e.X = (float)x / screen.Width; e.Y = (float)(y + (ch - size.Height)) / screen.Height;
+            e.W = (float)spots[i].Width / screen.Width; e.H = (float)spots[i].Height / screen.Height;
+            e.X = (float)spots[i].X / screen.Width; e.Y = (float)spots[i].Y / screen.Height;
         }
         // Bars you don't use: park them in a column at the top-left so they never cover the new ones.
         int parked = 0;
@@ -186,7 +204,7 @@ sealed class DdoLayout
     {
         DdoLayout l;
         if (copyFrom != null) { l = copyFrom.Clone(name); l.FitTo(copySize, screen); }
-        else l = new DdoLayout(XDocument.Parse("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<UI><Version Value=\"1.0\"/><Aliases/><Layouts/></UI>"), name, null);
+        else l = Blank(name);
         bars = Math.Clamp(bars, 1, MaxBars);
         chats = Math.Clamp(chats, 0, MaxChats);
 
@@ -217,7 +235,7 @@ sealed class DdoLayout
     }
 
     /// <summary>Finds an element by ID, or adds it under the layout group DDO keeps it in.</summary>
-    LayoutElement Element(string groupId, string id)
+    public LayoutElement Element(string groupId, string id)
     {
         var found = Elements.FirstOrDefault(e => e.Id == id);
         if (found != null) return found;
@@ -256,11 +274,11 @@ sealed class DdoLayout
     {
         var n = LayoutElement.HotbarNumber(id);
         if (n > 0) return $"Bar {n}";
+        if (ChatNumber(id) is > 1 and var c) return $"Chat {c}";
         return id switch
         {
             "ShortcutsBar" => "Main bar",
             "ChatDisplay1" => "Chat",
-            "ChatDisplay2" => "Chat 2",
             "FellowshipDisplay" => "Party",
             "Vitals" or "Vitals_minimal" => "Health",
             "FocusOrb" or "FocusOrb_Classic" => "Target",
@@ -276,13 +294,33 @@ sealed class DdoLayout
         };
     }
 
+    // DDO keeps two versions of some displays and shows only one of them.
+    static readonly Dictionary<string, string> Twins = new()
+    {
+        ["Vitals_minimal"] = "Vitals", ["FocusOrb_Classic"] = "FocusOrb", ["HotStoryQuestJournal_QuestEntry"] = "HotQuestJournal_QuestEntry",
+    };
+
+    /// <summary>Second versions that sit in the same spot as the first (same middle, same top or bottom), with their partner.
+    /// They're shown and moved as one, so a drag can't leave one behind.</summary>
+    public Dictionary<XElement, LayoutElement> SharedSpots()
+    {
+        var map = new Dictionary<XElement, LayoutElement>();
+        foreach (var e in Elements.Where(e => e.W > 0 && Twins.ContainsKey(e.Id)).ToList())
+        {
+            var main = Elements.FirstOrDefault(m => m.Id == Twins[e.Id] && m.W > 0);
+            if (main == null || Math.Abs(main.X + main.W / 2 - e.X - e.W / 2) > 0.002f) continue;
+            if (Math.Abs(main.Y - e.Y) < 0.002f || Math.Abs(main.Y + main.H - e.Y - e.H) < 0.002f) map[e.El] = main;
+        }
+        return map;
+    }
+
     static readonly HashSet<string> Hud = new()
     {
         "ShortcutsBar", "ChatDisplay1", "ChatDisplay2", "FellowshipDisplay", "Vitals", "Vitals_minimal", "FocusOrb", "FocusOrb_Classic",
         "FocusField", "RadarField", "HotQuestJournal_QuestEntry", "HotStoryQuestJournal_QuestEntry", "HenchmanBar", "GlobalObjectives",
         "Hud_NetStatus_Vessel", "PendingChallengeButton",
     };
-    public static bool IsHud(string id) => Hud.Contains(id) || LayoutElement.HotbarNumber(id) > 0;
+    public static bool IsHud(string id) => Hud.Contains(id) || LayoutElement.HotbarNumber(id) > 0 || ChatNumber(id) > 0;
 }
 
 enum BarArrangement { KeepMine, CenterTwoColumns, CenterOneColumn, CenterThreeColumns, Split, BottomLeft, BottomRight, RightEdge }

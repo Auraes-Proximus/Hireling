@@ -19,6 +19,22 @@ sealed class LayoutElement(XElement el)
     public bool IsHotbar => Id == "ShortcutsBar" || HotbarNumber(Id) > 0;
     /// <summary>DDO hotbars can be turned upright in game; those are saved as ..._Vertical_MarkerList.</summary>
     public bool IsVertical => Id.EndsWith("_Vertical_MarkerList", StringComparison.Ordinal);
+    /// <summary>The number DDO shows on the bar: the main bar is 1. 0 if this isn't a hotbar.</summary>
+    public int BarNumber => Id == "ShortcutsBar" ? 1 : HotbarNumber(Id) is > 0 and var n ? n + 1 : 0;
+    /// <summary>What to write on a bar in the preview and the ghost view.</summary>
+    public string BarLabel => BarNumber == 1 ? "1 (main)" : BarNumber.ToString();
+    /// <summary>The main bar is saved without a direction, so only the others can be turned.</summary>
+    public bool CanTurn => BarNumber > 1;
+    /// <summary>Makes a bar upright or flat: DDO keeps the direction in the bar's ID. Its position and size aren't touched.</summary>
+    public void SetUpright(bool upright)
+    {
+        if (!CanTurn) return;
+        El.SetAttributeValue("ID", BarId(BarNumber, upright));
+    }
+    public static string BarId(int number, bool upright) =>
+        number == 1 ? "ShortcutsBar" : $"UndockedShortcut{number - 1}_{(upright ? "Vertical" : "Horizontal")}_MarkerList";
+
+    /// <summary>The number in a bar's ID. DDO starts counting at the bar after the main one here, so it's one lower than the number on screen.</summary>
     public static int HotbarNumber(string id)
     {
         var m = Regex.Match(id, @"^UndockedShortcut(\d+)_(?:Horizontal|Vertical)_MarkerList$");
@@ -32,6 +48,7 @@ sealed class DdoLayout
     // Pixel sizes of the hotbars at the default UI size, measured from real layout files.
     public static readonly Size MainBarPx = new(403, 46);
     public static readonly Size BarPx = new(402, 44);
+    public static readonly Size UprightBarPx = new(42, 398);
 
     public XDocument Doc { get; }
     public string Name { get; set; }
@@ -192,7 +209,7 @@ sealed class DdoLayout
         }
     }
 
-    public const int MaxBars = 21;    // the main bar plus up to 20 more
+    public const int MaxBars = 20;    // counting the main bar
     public const int MaxChats = 8;
 
     /// <summary>
@@ -226,6 +243,38 @@ sealed class DdoLayout
             e.X = (float)x / screen.Width; e.Y = (float)y / screen.Height;
         }
         return l;
+    }
+
+    /// <summary>The numbers (as DDO shows them) of the bars that stand upright in this layout.</summary>
+    public SortedSet<int> UprightBars() => new(Elements.Where(e => e.IsVertical && e.W > 0).Select(e => e.BarNumber));
+
+    public const string HowToTurn = "Press Ctrl+= to unlock the bars, click the circular arrow on a bar to turn it, then press Ctrl+= again to lock them.";
+
+    /// <summary>Which bars to turn in game before loading a layout, since loading one doesn't turn them. Empty if there are none.</summary>
+    public static string TurnSteps(IEnumerable<int> uprightNow, IEnumerable<int> uprightWanted)
+    {
+        var up = uprightWanted.Except(uprightNow).ToList();
+        var flat = uprightNow.Except(uprightWanted).ToList();
+        var parts = new List<string>();
+        if (up.Count > 0) parts.Add($"{BarList(up)} upright");
+        if (flat.Count > 0) parts.Add($"{BarList(flat)} flat");
+        return parts.Count == 0 ? "" : $"Turn {string.Join(" and ", parts)}. {HowToTurn}";
+    }
+
+    /// <summary>"bar 9", "bars 9 and 10", "bars 5, 9 to 12 and 14".</summary>
+    public static string BarList(IEnumerable<int> numbers)
+    {
+        var n = numbers.Distinct().Order().ToList();
+        var runs = new List<string>();
+        for (int i = 0; i < n.Count; i++)
+        {
+            int start = i;
+            while (i + 1 < n.Count && n[i + 1] == n[i] + 1) i++;
+            if (i - start >= 2) runs.Add($"{n[start]} to {n[i]}");
+            else for (int k = start; k <= i; k++) runs.Add(n[k].ToString());
+        }
+        var list = runs.Count < 2 ? string.Concat(runs) : string.Join(", ", runs.Take(runs.Count - 1)) + " and " + runs[^1];
+        return (n.Count == 1 ? "bar " : "bars ") + list;
     }
 
     public static int ChatNumber(string id)
@@ -273,11 +322,11 @@ sealed class DdoLayout
     public static string Friendly(string id)
     {
         var n = LayoutElement.HotbarNumber(id);
-        if (n > 0) return $"Bar {n}";
+        if (n > 0) return $"Bar {n + 1}";
         if (ChatNumber(id) is > 1 and var c) return $"Chat {c}";
         return id switch
         {
-            "ShortcutsBar" => "Main bar",
+            "ShortcutsBar" => "Bar 1 (main)",
             "ChatDisplay1" => "Chat",
             "FellowshipDisplay" => "Party",
             "Vitals" or "Vitals_minimal" => "Health",

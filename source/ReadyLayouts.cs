@@ -12,8 +12,8 @@ sealed record ReadyOptions
     public Size Screen { get; init; } = new(1920, 1080);
     /// <summary>All hotbars, counting the main bar and the upright ones.</summary>
     public int Bars { get; init; } = 6;
-    /// <summary>How many of those stand upright beside the others (the highest-numbered ones).</summary>
-    public int Upright { get; init; }
+    /// <summary>Which of those stand upright beside the others, by the number DDO shows (2 and up; the main bar can't be turned).</summary>
+    public IReadOnlyCollection<int> Upright { get; init; } = [];
     public BarArrangement Arrangement { get; init; } = BarArrangement.CenterTwoColumns;
     public int Chats { get; init; } = 2;
     public ChatSpot ChatSpot { get; init; } = ChatSpot.BottomCorners;
@@ -32,9 +32,9 @@ sealed record ReadyStyle(string Name, string Hint, ReadyOptions Options)
         while (!ReadyLayouts.Build("fit", o).Fits)
         {
             if (o.ChatSize != ChatSize.Small) o = o with { ChatSize = ChatSize.Small };
-            else if (o.Bars > 10) o = o with { Bars = o.Bars - 2, Upright = Math.Max(0, o.Upright - 2) };
+            else if (o.Bars > 10) o = o with { Bars = o.Bars - 2, Upright = o.Upright.Where(n => n <= o.Bars - 2).ToList() };
             else if (o.Chats > 1) o = o with { Chats = o.Chats - 1 };
-            else if (o.Bars > 3) o = o with { Bars = o.Bars - 1, Upright = 0 };
+            else if (o.Bars > 3) o = o with { Bars = o.Bars - 1, Upright = [] };
             else break;
         }
         return o;
@@ -62,7 +62,7 @@ static class ReadyLayouts
         new("Low and wide", "Bars in three short columns, so more of the world shows. One small chat window.",
             new() { Bars = 9, Arrangement = BarArrangement.CenterThreeColumns, Chats = 1, ChatSpot = ChatSpot.LeftSide, ChatSize = ChatSize.Small }),
         new("Lots of hotbars", "Sixteen bars, four of them upright, for casters and characters with many clickies.",
-            new() { Bars = 16, Upright = 4, Arrangement = BarArrangement.Split, Chats = 2 }),
+            new() { Bars = 16, Upright = [13, 14, 15, 16], Arrangement = BarArrangement.Split, Chats = 2 }),
         new("Chat watcher", "Three chat windows up the left side (say general, party and combat). Bars stay out of the way.",
             new() { Bars = 6, Chats = 3, ChatSpot = ChatSpot.LeftSide, Party = PartySpot.Right }),
         new("Small alt window", "Just the basics, for an alt in a small window.",
@@ -79,10 +79,8 @@ static class ReadyLayouts
     public static readonly (PartySpot Value, string Label)[] PartySpots =
         [(PartySpot.Left, "Left"), (PartySpot.Right, "Right"), (PartySpot.Middle, "Near the middle")];
 
-    public const int MaxUpright = 8;
-
     // Pixel sizes DDO uses at the default UI size, measured from real layout files. The same at every resolution.
-    static readonly Size UprightPx = new(42, 398), PartyPx = new(344, 338), VitalsPx = new(257, 88), VitalsMinPx = new(193, 76),
+    static readonly Size PartyPx = new(344, 338), VitalsPx = new(257, 88), VitalsMinPx = new(193, 76),
         TargetPx = new(307, 123), TargetClassicPx = new(135, 185), RadarPx = new(164, 214), HirelingPx = new(437, 43),
         QuestPx = new(339, 280), StoryPx = new(339, 233), ObjectivesPx = new(399, 120);
     const string Hud = "0x2200000B", BarGroup = "0x22000069";
@@ -121,24 +119,27 @@ static class ReadyLayouts
         // 1. The minimap is always in the top right corner; then the hotbars.
         var radar = new Rectangle(frame.Width - RadarPx.Width, 0, RadarPx.Width, RadarPx.Height);
         room.Take(radar); Put("0x2200009E", "RadarField", radar);
-        int bars = Math.Clamp(o.Bars, 1, DdoLayout.MaxBars), upright = Math.Clamp(o.Upright, 0, Math.Min(MaxUpright, bars - 1)), flat = bars - upright;
+        int bars = Math.Clamp(o.Bars, 1, DdoLayout.MaxBars);
+        var upright = o.Upright.Where(n => n > 1 && n <= bars).Distinct().Order().ToList();
+        var flatBars = Enumerable.Range(1, bars).Except(upright).ToList();
+        int flat = flatBars.Count;
         var how = o.Arrangement == BarArrangement.KeepMine ? BarArrangement.CenterTwoColumns : o.Arrangement;
         var spots = DdoLayout.BarSpots(frame, how, flat, frame.Height * 6 / 10);
         for (int i = 0; i < flat; i++)
         {
-            Put(i == 0 ? Hud : BarGroup, i == 0 ? "ShortcutsBar" : $"UndockedShortcut{i}_Horizontal_MarkerList", spots[i]);
+            Put(i == 0 ? Hud : BarGroup, LayoutElement.BarId(flatBars[i], upright: false), spots[i]);
             room.Take(spots[i]);
         }
         var block = spots.Aggregate(Rectangle.Union);
 
         // 2. Upright bars, hugging the block: outward on both sides, or inward if the block is in a corner.
         int l = block.Left, r = block.Right;
-        for (int i = 0; i < upright; i++)
+        for (int i = 0; i < upright.Count; i++)
         {
             bool onLeft = how switch { BarArrangement.BottomLeft => false, BarArrangement.BottomRight or BarArrangement.RightEdge => true, _ => i % 2 == 0 };
-            int x = onLeft ? l -= UprightPx.Width + 2 : (r += UprightPx.Width + 2) - UprightPx.Width;
-            var spot = Place("upright bars", UprightPx, new Point(x, block.Bottom - UprightPx.Height));
-            Put(BarGroup, $"UndockedShortcut{flat + i}_Vertical_MarkerList", spot);
+            int x = onLeft ? l -= DdoLayout.UprightBarPx.Width + 2 : (r += DdoLayout.UprightBarPx.Width + 2) - DdoLayout.UprightBarPx.Width;
+            var spot = Place("upright bars", DdoLayout.UprightBarPx, new Point(x, block.Bottom - DdoLayout.UprightBarPx.Height));
+            Put(BarGroup, LayoutElement.BarId(upright[i], upright: true), spot);
         }
 
         // 3. The hireling bar, at the top.
@@ -241,16 +242,15 @@ static class ReadyLayouts
         return right - left;
     }
 
-    /// <summary>What to do in game before loading the layout, as DDO doesn't do these parts itself.</summary>
-    public static string BeforeLoading(ReadyOptions o)
+    /// <summary>What to open in game before loading the layout, as DDO doesn't do that by itself. Turning bars is in DdoLayout.TurnSteps.</summary>
+    public static string OpenSteps(ReadyOptions o)
     {
-        int upright = Math.Clamp(o.Upright, 0, Math.Min(MaxUpright, o.Bars - 1)), first = o.Bars - upright;
         var parts = new List<string>();
         if (o.Bars > 1) parts.Add($"turn on hotbars until you have {o.Bars}");
-        if (upright == 1) parts.Add($"turn bar {first} upright");
-        else if (upright > 1) parts.Add($"turn bars {first} to {o.Bars - 1} upright");
         if (o.Chats > 1) parts.Add($"undock chat tabs until you have {o.Chats} chat windows");
-        return parts.Count == 0 ? "" : "The first time, in game: " + string.Join(", ", parts) + ". A layout moves windows but can't open or turn them.";
+        if (parts.Count == 0) return "";
+        var text = string.Join(" and ", parts);
+        return char.ToUpper(text[0]) + text[1..] + ".";
     }
 
     /// <summary>The screen while it's being filled: knows what's taken and finds free spots.</summary>

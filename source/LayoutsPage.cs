@@ -62,9 +62,8 @@ sealed class LayoutPreview : Control
             using var slot = new Pen(Color.FromArgb(120, 20, 20, 20));
             if (el.IsVertical) { if (r.Height > 40) for (int i = 1; i < 10; i++) { var y = r.Y + r.Height * i / 10; g.DrawLine(slot, r.X, y, r.Right, y); } }
             else if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y, x, r.Bottom); }
-            var n = LayoutElement.HotbarNumber(el.Id);
             if (r.Height >= 7)
-                TextRenderer.DrawText(g, n == 0 ? "Main" : n.ToString(), small, Rectangle.Round(r), Color.FromArgb(20, 20, 20), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, el.BarLabel, small, Rectangle.Round(r), Color.FromArgb(20, 20, 20), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         TextRenderer.DrawText(g, $"{Screen.Width} x {Screen.Height}", Theme.Small, new Rectangle(0, Height - 22, Width, 20), Theme.Muted, TextFormatFlags.HorizontalCenter);
     }
@@ -90,6 +89,9 @@ sealed class LayoutsPage : Panel
     List<DdoLayout> _layouts = new();
     DdoLayout? _built;
     bool _nameEdited, _filling, _keepBuilt, _ghostEdited;
+    // For the steps shown after saving: which bars already stand upright in game, as far as we know, and what else to do first.
+    SortedSet<int> _uprightInGame = new();
+    string _openSteps = "";
     GhostForm? _ghost;
     Card _leftCard = null!, _midCard = null!;
 
@@ -234,6 +236,7 @@ sealed class LayoutsPage : Panel
         _bars.Enabled = arr.Value != BarArrangement.KeepMine;
         if (target is not { } t) { _preview.Layout = null; _preview.Empty = "Type a size like 1920x1080."; _preview.Invalidate(); return; }
 
+        _uprightInGame = src.UprightBars(); _openSteps = "";
         _built = src.Clone(src.Name);
         _built.FitTo(SourceSize(src), t);
         _built.ArrangeHotbars(t, arr.Value, (int)_bars.Value);
@@ -274,8 +277,25 @@ sealed class LayoutsPage : Panel
             // Refresh the list, but keep the layout being edited (don't rebuild it from its source).
             _keepBuilt = true;
             try { Reload(); } finally { _keepBuilt = false; }
+            ShowSteps();
         }
         catch (Exception ex) { _log($"Couldn't save the layout: {ex.Message}"); }
+    }
+
+    /// <summary>After saving: what to do in game first, if this layout needs anything. Shown once per layout, not on every save.</summary>
+    void ShowSteps()
+    {
+        if (_built == null) return;
+        var upright = _built.UprightBars();
+        var steps = new List<string>();
+        if (_openSteps != "") steps.Add(_openSteps);
+        if (DdoLayout.TurnSteps(_uprightInGame, upright) is { Length: > 0 } turn) steps.Add(turn);
+        if (steps.Count == 0) return;
+        _openSteps = ""; _uprightInGame = upright;
+        steps.Add($"Type {Command} in the chat and press Enter. It's copied, so you can paste it.");
+        var text = string.Join("\n\n", steps.Select((s, i) => $"{i + 1}. {s}"));
+        foreach (var s in steps.Take(steps.Count - 1)) _log("In DDO first: " + s);
+        Msg.Show(_ghost ?? (IWin32Window)this, $"Saved. Now, in DDO:\n\n{text}\n\nLoading a layout moves your bars and windows, but can't open or turn them.", "Load your layout", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     /// <summary>Opens the ghost view on the layout as built from the current options.</summary>
@@ -311,6 +331,7 @@ sealed class LayoutsPage : Panel
             _filling = true; _name.Text = src.Name; _filling = false; _nameEdited = true;
         }
         finally { _keepBuilt = false; }
+        _uprightInGame = src.UprightBars(); _openSteps = "";
         _built = src.Clone(src.Name);
         _ghostEdited = true;
         _preview.Layout = _built; _preview.Screen = size; _preview.Invalidate();
@@ -353,6 +374,7 @@ sealed class LayoutsPage : Panel
             _bars.Value = Math.Clamp(d.Bars, (int)_bars.Minimum, (int)_bars.Maximum);
         }
         finally { _keepBuilt = false; }
+        _uprightInGame = from?.UprightBars() ?? new(); _openSteps = "";
         _built = layout;
         _ghostEdited = true;   // so changing options later says it started over
         _preview.Layout = layout; _preview.Screen = d.ScreenSize; _preview.Invalidate();
@@ -378,11 +400,11 @@ sealed class LayoutsPage : Panel
             _bars.Value = Math.Clamp(d.Options.Bars, (int)_bars.Minimum, (int)_bars.Maximum);
         }
         finally { _keepBuilt = false; }
+        _uprightInGame = new(); _openSteps = ReadyLayouts.OpenSteps(d.Options);
         _built = made.Layout;
         _ghostEdited = true;   // so changing options later says it started over
         _preview.Layout = _built; _preview.Screen = size; _preview.Invalidate();
         if (d.OpenInGhost) OpenGhost(); else SaveToDdo();
-        if (ReadyLayouts.BeforeLoading(d.Options) is { Length: > 0 } first) _log(first);
     }
 
     /// <summary>From the ghost view: rebuild the layout for a game window's real size.</summary>

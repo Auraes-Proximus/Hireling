@@ -7,7 +7,7 @@ sealed class ReadyLayoutDialog : Form
     readonly Label _hint = new() { AutoSize = false, Height = 40, Dock = DockStyle.Fill, Tag = "muted" };
     readonly ComboBox _size = new DarkComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
     readonly NumericUpDown _bars = new() { Minimum = 1, Maximum = DdoLayout.MaxBars, Width = 70 };
-    readonly NumericUpDown _upright = new() { Minimum = 0, Maximum = ReadyLayouts.MaxUpright, Width = 70 };
+    readonly BarPicker _upright = new() { AccessibleName = "Upright bars" };
     readonly NumericUpDown _chats = new() { Minimum = 0, Maximum = DdoLayout.MaxChats, Width = 70 };
     readonly ComboBox _arr = Pick(), _chatSpot = Pick(), _chatSize = Pick(), _party = Pick();
     readonly DarkCheckBox _central = new() { Text = "Keep near the middle (ultrawide)", Dock = DockStyle.Fill, Height = 28 };
@@ -46,7 +46,7 @@ sealed class ReadyLayoutDialog : Form
         Wide(_styles); Wide(_hint);
         Row("Screen size", _size);
         Row("Hotbars", Number(_bars, "counting the main bar"));
-        Row("Of those, upright", Number(_upright, "beside the others"));
+        Row("Upright bars", _upright);
         Row("Bars go", _arr);
         Row("Chat windows", Number(_chats));
         Row("Chat goes", _chatSpot);
@@ -86,7 +86,8 @@ sealed class ReadyLayoutDialog : Form
         _styles.SelectedIndexChanged += (_, _) => UseStyle();
         _size.TextChanged += (_, _) => SizeChanged_();
         _size.SelectedIndexChanged += (_, _) => SizeChanged_();
-        foreach (var n in new[] { _bars, _upright, _chats }) n.ValueChanged += (_, _) => OptionChanged();
+        foreach (var n in new[] { _bars, _chats }) n.ValueChanged += (_, _) => OptionChanged();
+        _upright.Changed += OptionChanged;
         foreach (var c in new[] { _arr, _chatSpot, _chatSize, _party }) c.SelectedIndexChanged += (_, _) => OptionChanged();
         _central.CheckedChanged += (_, _) => SizeChanged_();
         _name.TextChanged += (_, _) => { if (!_filling) _nameEdited = true; };
@@ -102,8 +103,7 @@ sealed class ReadyLayoutDialog : Form
         _changed = false;
         _filling = true;
         _hint.Text = style.Hint;
-        _upright.Maximum = ReadyLayouts.MaxUpright;   // Rebuild lowers it to fit the number of bars
-        _bars.Value = o.Bars; _upright.Value = o.Upright; _chats.Value = o.Chats;
+        _bars.Value = o.Bars; _upright.Bars = o.Bars; _upright.Set(o.Upright); _chats.Value = o.Chats;
         _arr.SelectedIndex = Array.IndexOf(_arrangements, o.Arrangement);
         _chatSpot.SelectedIndex = Array.FindIndex(ReadyLayouts.ChatSpots, x => x.Value == o.ChatSpot);
         _chatSize.SelectedIndex = Array.FindIndex(ReadyLayouts.ChatSizes, x => x.Value == o.ChatSize);
@@ -139,20 +139,19 @@ sealed class ReadyLayoutDialog : Form
             return;
         }
         _central.Enabled = ReadyLayouts.IsWide(s);
-        _filling = true;   // lowering the limit can change the number
-        _upright.Maximum = Math.Min(ReadyLayouts.MaxUpright, (int)_bars.Value - 1);
-        _filling = false;
+        _upright.Bars = (int)_bars.Value;
         _chatSpot.Enabled = _chatSize.Enabled = _chats.Value > 0;
         Options = new ReadyOptions
         {
-            Screen = s, Bars = (int)_bars.Value, Upright = (int)_upright.Value, Arrangement = _arrangements[_arr.SelectedIndex],
+            Screen = s, Bars = (int)_bars.Value, Upright = _upright.Chosen, Arrangement = _arrangements[_arr.SelectedIndex],
             Chats = (int)_chats.Value, ChatSpot = ReadyLayouts.ChatSpots[_chatSpot.SelectedIndex].Value,
             ChatSize = ReadyLayouts.ChatSizes[_chatSize.SelectedIndex].Value, Party = ReadyLayouts.PartySpots[_party.SelectedIndex].Value,
             KeepCentral = _central.Checked,
         };
         Result = ReadyLayouts.Build("ready", Options);
         _preview.Layout = Result.Layout; _preview.Screen = s; _preview.Invalidate();
-        _notes.Text = string.Join("\n", Result.Notes.Append(ReadyLayouts.BeforeLoading(Options)).Where(n => n != ""));
+        var steps = string.Join(" ", new[] { ReadyLayouts.OpenSteps(Options), DdoLayout.TurnSteps([], Result.Layout.UprightBars()) }.Where(t => t != ""));
+        _notes.Text = string.Join("\n", Result.Notes.Append(steps == "" ? "" : "The first time, in DDO: " + steps).Where(n => n != ""));
         if (!_nameEdited)
         {
             _filling = true;
@@ -166,5 +165,82 @@ sealed class ReadyLayoutDialog : Form
         if (Result == null) { _notes.Text = "Pick or type a size like 1920x1080 first."; return false; }
         OpenInGhost = ghost;
         return true;
+    }
+}
+
+/// <summary>Twenty little numbered boxes, one per hotbar: click one to stand that bar upright. Arrow keys and Space work too.</summary>
+sealed class BarPicker : Control
+{
+    const int Columns = 10;
+    readonly SortedSet<int> _on = new();
+    int _bars = DdoLayout.MaxBars, _focus = 2, _hover;
+
+    /// <summary>Raised when you click a box, not when the program sets them.</summary>
+    public event Action? Changed;
+
+    public BarPicker()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Dock = DockStyle.Fill; TabStop = true; Margin = new Padding(3, 4, 3, 4);
+        Height = (Theme.Note.Height + 9) * 2;
+    }
+
+    /// <summary>How many bars there are. Higher numbers are greyed out, but remembered in case you go back up.</summary>
+    public int Bars { get => _bars; set { _bars = value; Invalidate(); } }
+    public List<int> Chosen => _on.Where(Usable).ToList();
+    public void Set(IEnumerable<int> bars) { _on.Clear(); _on.UnionWith(bars); Invalidate(); }
+
+    bool Usable(int n) => n > 1 && n <= _bars;   // the main bar can't be turned
+
+    RectangleF Cell(int n)
+    {
+        float w = Width / (float)Columns, h = Height / 2f;
+        return new RectangleF((n - 1) % Columns * w + 1, (n - 1) / Columns * h + 1, w - 3, h - 3);
+    }
+
+    int At(Point p) => Enumerable.Range(1, DdoLayout.MaxBars).FirstOrDefault(n => Cell(n).Contains(p));
+
+    void Toggle(int n)
+    {
+        if (!Usable(n)) return;
+        if (!_on.Remove(n)) _on.Add(n);
+        Invalidate(); Changed?.Invoke();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Focus();
+        if (e.Button != MouseButtons.Left || At(e.Location) is not (> 0 and var n)) return;
+        _focus = n; Toggle(n);
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); var h = At(e.Location); if (h != _hover) { _hover = h; Cursor = Usable(h) ? Cursors.Hand : Cursors.Default; Invalidate(); } }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = 0; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override bool IsInputKey(Keys k) => k is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(k);
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        int step = e.KeyCode switch { Keys.Left => -1, Keys.Right => 1, Keys.Up => -Columns, Keys.Down => Columns, _ => 0 };
+        if (step != 0) { if (_focus + step is >= 1 and <= DdoLayout.MaxBars) _focus += step; Invalidate(); e.Handled = true; }
+        else if (e.KeyCode == Keys.Space) { Toggle(_focus); e.Handled = true; }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.Back);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        for (int n = 1; n <= DdoLayout.MaxBars; n++)
+        {
+            bool on = Usable(n) && _on.Contains(n);
+            var r = Cell(n);
+            using var path = Theme.Round(r, 4);
+            using (var b = new SolidBrush(on ? Theme.Gold : Theme.Field)) g.FillPath(b, path);
+            using (var p = new Pen(Usable(n) && (n == _hover || Focused && n == _focus) ? Theme.Gold : Theme.Border)) g.DrawPath(p, path);
+            var text = on ? Theme.Back : Usable(n) ? Theme.Text : Color.FromArgb(110, Theme.Muted);
+            TextRenderer.DrawText(g, n.ToString(), Theme.Note, Rectangle.Round(r), text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
     }
 }

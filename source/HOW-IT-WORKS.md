@@ -69,6 +69,8 @@ DDO saves UI layouts as small XML text files in `Documents\Dungeons and Dragons 
 Hotbars are always the same size in pixels, about 402 × 44, so Hireling can work out which screen size a layout was made for. It then:
 - **fits** a layout to another screen size, keeping each window the same pixel size and on the same edge;
 - **arranges** hotbars in the pattern you pick (bottom centre, split and so on);
+- **turns** hotbars upright or flat, which DDO records in the bar's name in the file (loading a layout doesn't turn them in game, so Hireling tells you which ones to turn);
+- **numbers** bars the way DDO shows them: the main bar is 1. Inside the file DDO counts from the bar after it, so bar 9 is called `UndockedShortcut8` there;
 - **saves** the result as a new `.layout` file that DDO can load with `/ui layout load Name`.
 
 ### LayoutsPage.cs: the UI Layouts tab

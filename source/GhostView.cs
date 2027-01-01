@@ -20,7 +20,7 @@ sealed class GhostForm : Form
     Point _dragFrom;
     RectangleF _dragStartPx;
     readonly List<float> _guideX = new(), _guideY = new();
-    readonly Stack<List<(System.Xml.Linq.XElement El, float X, float Y, float W, float H)>> _undo = new();
+    readonly Stack<List<(System.Xml.Linq.XElement El, string Id, float X, float Y, float W, float H)>> _undo = new();
     readonly GhostToolbar _bar;
     const int Handle_ = 12;
 
@@ -143,7 +143,7 @@ sealed class GhostForm : Form
 
     void Snapshot()
     {
-        _undo.Push(_layout.Elements.Select(e => (e.El, e.X, e.Y, e.W, e.H)).ToList());
+        _undo.Push(_layout.Elements.Select(e => (e.El, e.Id, e.X, e.Y, e.W, e.H)).ToList());
         if (_undo.Count > 300) { var keep = _undo.Take(200).Reverse().ToList(); _undo.Clear(); foreach (var s in keep) _undo.Push(s); }
     }
 
@@ -152,9 +152,10 @@ sealed class GhostForm : Form
     public void Undo()
     {
         if (_undo.Count == 0) return;
-        foreach (var (el, x, y, w, h) in _undo.Pop())
+        foreach (var (el, id, x, y, w, h) in _undo.Pop())
         {
             var e = new LayoutElement(el);
+            el.SetAttributeValue("ID", id);   // turning a bar changes its ID
             e.X = x; e.Y = y; e.W = w; e.H = h;
         }
         _shown = null;
@@ -295,6 +296,7 @@ sealed class GhostForm : Form
         if (e.Control && e.KeyCode == Keys.Z) { Undo(); return; }
         if (e.Control && e.KeyCode == Keys.A) { foreach (var x in Shown_()) { _multi.Add(x.El); _sel ??= x; } _bar.UpdateInfo(); Invalidate(); return; }
         if (_multi.Count == 0) return;
+        if (e.KeyCode == Keys.R && !e.Control && !e.Alt) { TurnSelected(); e.Handled = true; return; }
         int step = e.Shift ? 10 : _grid > 0 ? _grid : 1;
         (int dx, int dy) = e.KeyCode switch { Keys.Left => (-step, 0), Keys.Right => (step, 0), Keys.Up => (0, -step), Keys.Down => (0, step), _ => (0, 0) };
         if (dx == 0 && dy == 0) return;
@@ -348,6 +350,36 @@ sealed class GhostForm : Form
             }
             SetPx(x, new RectangleF(MathF.Round(r.X), MathF.Round(r.Y), r.Width, r.Height));
         }
+        Dirty = true; Changed?.Invoke(); _bar.UpdateInfo(); Invalidate();
+    }
+
+    public bool CanTurn => Selected().Any(x => x.CanTurn);
+
+    /// <summary>Turns the selected hotbars: flat ones upright, or upright ones flat. One bar turns around its middle;
+    /// several end up side by side (upright) or stacked (flat), starting at the bottom left of where they were.</summary>
+    public void TurnSelected()
+    {
+        var bars = Selected().Where(x => x.CanTurn).OrderBy(x => x.BarNumber).ToList();
+        if (bars.Count == 0) return;
+        Snapshot();
+        bool upright = !(_sel is { CanTurn: true } s ? s : bars[0]).IsVertical;
+        bars.RemoveAll(x => x.IsVertical == upright);
+        var size = upright ? DdoLayout.UprightBarPx : DdoLayout.BarPx;
+        const int gap = 2;
+        var box = Union(bars.Select(Px));
+        float total = bars.Count * (upright ? size.Width : size.Height) + (bars.Count - 1) * gap;
+        float w = upright ? total : size.Width, h = upright ? size.Height : total;
+        float left = bars.Count == 1 ? box.X + (box.Width - w) / 2 : box.X, top = bars.Count == 1 ? box.Y + (box.Height - h) / 2 : box.Bottom - h;
+        left = MathF.Round(Math.Clamp(left, 0, Math.Max(0, _screen.Width - w)));
+        top = MathF.Round(Math.Clamp(top, 0, Math.Max(0, _screen.Height - h)));
+        for (int i = 0; i < bars.Count; i++)
+        {
+            bars[i].SetUpright(upright);
+            SetPx(bars[i], upright
+                ? new RectangleF(left + i * (size.Width + gap), top, size.Width, size.Height)
+                : new RectangleF(left, top + (bars.Count - 1 - i) * (size.Height + gap), size.Width, size.Height));   // lowest number at the bottom, like the rest
+        }
+        _shown = null;
         Dirty = true; Changed?.Invoke(); _bar.UpdateInfo(); Invalidate();
     }
 
@@ -533,9 +565,8 @@ sealed class GhostForm : Form
         else if (r.Width > 40) for (int i = 1; i < 10; i++) { var x = r.X + r.Width * i / 10; g.DrawLine(slot, x, r.Y + 2, x, r.Bottom - 2); }
         using var edge = new Pen(Color.FromArgb(hot ? 255 : 160, 60, 45, 10));
         g.DrawRectangle(edge, r.X, r.Y, r.Width, r.Height);
-        var n = LayoutElement.HotbarNumber(el.Id);
         if (r.Height >= 8)
-            TextRenderer.DrawText(g, n == 0 ? "Main" : n.ToString(), font, Rectangle.Round(r), Color.FromArgb(25, 20, 10),
+            TextRenderer.DrawText(g, el.BarLabel, font, Rectangle.Round(r), Color.FromArgb(25, 20, 10),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
@@ -566,7 +597,7 @@ sealed class GhostForm : Form
         if (_multi.Count > 1) return $"{_multi.Count} selected. Drag any of them to move them together, or line them up with the buttons.";
         if (_sel == null) return "Click a window or hotbar to select it. Ctrl+click or drag a box to pick several.";
         var p = Px(_sel);
-        return $"{DdoLayout.Friendly(_sel.Id)}: x {p.X:0}, y {p.Y:0}, {p.Width:0} × {p.Height:0}" + (_sel.IsHotbar ? "  (DDO sets hotbar size)" : "");
+        return $"{DdoLayout.Friendly(_sel.Id)}: x {p.X:0}, y {p.Y:0}, {p.Width:0} × {p.Height:0}" + (_sel.CanTurn ? "  Press R to turn it; turn it in DDO too, as loading a layout doesn't." : _sel.IsHotbar ? "  (DDO sets hotbar size)" : "");
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); _shot?.Dispose(); _shot = null; }
@@ -585,7 +616,7 @@ sealed class GhostToolbar : Form
     readonly DarkComboBox _opacity = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
     readonly DarkCheckBox _showAll = new() { Text = "Show every window" };
     readonly DarkCheckBox _clickThrough = new() { Text = "Click-through" };
-    readonly RoundButton _undo;
+    readonly RoundButton _undo, _turn;
     readonly Label _info = new() { AutoSize = true, Tag = "muted", Margin = new Padding(3, 8, 3, 2) };
     readonly Label _warn = new() { AutoSize = true, Margin = new Padding(3, 8, 6, 2), ForeColor = Theme.Gold };
     readonly RoundButton _fit;
@@ -649,13 +680,14 @@ sealed class GhostToolbar : Form
         row4.Controls.Add(Small("Centre on screen", "Move the selection to the middle of the screen, left to right", () => _ghost.AlignSelected(GhostForm.Align.ScreenCenterX)));
         row4.Controls.Add(Small("Space across", "Even gaps left to right (3 or more selected)", () => _ghost.DistributeSelected(true)));
         row4.Controls.Add(Small("Space down", "Even gaps top to bottom (3 or more selected)", () => _ghost.DistributeSelected(false)));
+        row4.Controls.Add(_turn = Small("Turn bar", "Make the selected hotbars upright, or flat again (R)", () => _ghost.TurnSelected()));
         row4.Controls.Add(new Label { Text = "Grid", AutoSize = true, Margin = new Padding(12, 8, 4, 2) });
         row4.Controls.Add(_grid);
 
         var help = new Label
         {
             AutoSize = true, Tag = "muted", Font = Theme.Note, Margin = new Padding(3, 2, 3, 0),
-            Text = "Drag to move · corner square resizes · Ctrl+click or drag a box to pick several · Ctrl+A all · arrows nudge (Shift = 10) · Alt = no snapping · Ctrl+Z undo · Esc closes",
+            Text = "Drag to move · corner square resizes · Ctrl+click or drag a box to pick several · Ctrl+A all · arrows nudge (Shift = 10) · R turns a hotbar · Alt = no snapping · Ctrl+Z undo · Esc closes",
         };
 
         var stack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
@@ -680,7 +712,7 @@ sealed class GhostToolbar : Form
         _showAll.CheckedChanged += (_, _) => _ghost.SetShowAll(_showAll.Checked);
         _clickThrough.CheckedChanged += (_, _) => _ghost.SetClickThrough(_clickThrough.Checked);
         _ghost.Changed += UpdateInfo;
-        KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.Z) { _ghost.Undo(); e.Handled = true; } };
+        KeyDown += (_, e) => { if (e.Control && e.KeyCode == Keys.Z) { _ghost.Undo(); e.Handled = true; } else if (e.KeyData == Keys.R && ActiveControl is not ComboBox) { _ghost.TurnSelected(); e.Handled = true; } };
     }
 
     protected override void Dispose(bool disposing)
@@ -790,6 +822,7 @@ sealed class GhostToolbar : Form
     {
         if (IsDisposed) return;
         _undo.Enabled = _ghost.CanUndo;
+        _turn.Enabled = _ghost.CanTurn;
         var size = _ghost.ScreenSize;
         var parts = new List<string> { $"Layout for {size.Width}x{size.Height}." };
         if (_ghost.Screenshot is { } img && img.Size != size) parts.Add($"Screenshot is {img.Width}x{img.Height}, stretched to fit.");

@@ -76,7 +76,7 @@ Coming from DDO-ML? **Settings > Your data > Import from DDO-ML** brings over ac
 
 - **Ready-made layouts:** seven complete layouts that need no saved one to start from. Pick a style and your screen size, then change the number of hotbars and chat windows and where they go.
 - Or pick a saved DDO layout, a screen size, how many hotbars and how to arrange them; the preview shows the result. *Save to DDO* writes it to your layouts folder and copies the `/ui layout load` command.
-- The **ghost view** is a see-through copy of the layout over your game, where you drag, resize and line up everything.
+- The **ghost view** is a see-through copy of the layout over your game, where you drag, resize and line up everything, and turn hotbars upright (R).
 - Import and export layouts to share them. Deleting goes to the Recycle Bin, and editing keeps a `.layout.bak`.
 
 </details>

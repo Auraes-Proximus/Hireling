@@ -881,7 +881,7 @@ sealed partial class MainForm : Form
             {
                 // It fills the monitor, so it's a fullscreen game: keep it one instead of turning it into a window of that size.
                 if (ch.DisplayMode == DisplayMode.FullScreen) { Log($"{ch.DisplayName}: stays fullscreen."); continue; }
-                ch.DisplayMode = DisplayMode.FullScreenWindowed; ch.Placement = PlacementKind.Full; ch.Monitor = whole;
+                ch.DisplayMode = DisplayMode.FullScreenWindowed; ch.Placement = PlacementKind.Full; ch.Monitor = whole; ch.MonitorArea = Placement.Area(whole);
                 Log($"{ch.DisplayName}: will open fullscreen windowed on monitor {whole + 1}.");
                 continue;
             }

@@ -4,7 +4,7 @@ namespace DDOLauncher;
 
 /// <summary>
 /// Tells DDO which monitor to go fullscreen on. Its preferences file names monitors by number ("DisplayOutput"), in the graphics card's
-/// own order, which isn't always left to right. 0 lets DDO choose, and that isn't always the main display.
+/// own order, which isn't always left to right. The first is 1; 0 is DDO's own default.
 /// </summary>
 static unsafe class DisplayOutputs
 {

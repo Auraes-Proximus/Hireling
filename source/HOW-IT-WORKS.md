@@ -52,7 +52,7 @@ Decides whether a failed login step is worth trying again. Timeouts, dropped con
 Uses Windows' own window functions to find the game window (Windows calls its type "Turbine Device Class"), rename it and move it. It also finds where DDO is installed and asks all game windows to close.
 
 ### Placement.cs: window spots
-Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor. A window that covers a whole monitor is always kept as fullscreen windowed, never as a window of that size, and Hireling doesn't resize a fullscreen game while it starts.
+Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor. A window that covers a whole monitor is always kept as fullscreen windowed, never as a window of that size, and Hireling doesn't resize a fullscreen game while it starts. Monitors are remembered by their place and size, because their numbers change when you add one.
 
 ### DisplayOutputs.cs: which monitor is which
 Asks Windows' graphics system for the order the graphics card lists your monitors in, so Hireling can write the right monitor number into DDO's settings before it starts. A fullscreen game that is moved to a monitor of another size afterwards looks stretched, so Hireling never does that.

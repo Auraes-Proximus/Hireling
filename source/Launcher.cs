@@ -120,7 +120,7 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
                 : ch.WindowTitle.Trim();
         var target = PlacementFor(ch);
         if (target != null)
-            log(ch.DisplayMode == DisplayMode.FullScreenWindowed ? $"{who}: will open on monitor {ch.Monitor + 1}." : $"{who}: will move the window to {Placement.Describe(ch)}.");
+            log(ch.DisplayMode == DisplayMode.FullScreenWindowed ? $"{who}: will open on monitor {Placement.MonitorOf(ch) + 1}." : $"{who}: will move the window to {Placement.Describe(ch)}.");
         if (winTitle != null || target != null) WindowTools.Watch(proc, winTitle, target, log);
         return proc;
     }
@@ -135,7 +135,7 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
             case DisplayMode.FullScreenWindowed:
                 if (ch.Placement == PlacementKind.Custom) return null;
                 var mons = Placement.Monitors();
-                return mons.Length == 0 ? null : mons[Math.Clamp(ch.Monitor, 0, mons.Length - 1)].Bounds;
+                return mons.Length == 0 ? null : mons[Placement.MonitorOf(ch)].Bounds;
             default: return Placement.Target(ch);
         }
     }
@@ -187,7 +187,8 @@ public sealed class GameLauncher(AppConfig cfg, Action<string> log)
             values["WindowedResolution"] = ((long.Parse(m.Groups[1].Value) << 16) | long.Parse(m.Groups[2].Value)).ToString();
         // Start it on the right monitor. Moving it there afterwards keeps the first monitor's shape and stretches the picture.
         if (ch.DisplayMode == DisplayMode.FullScreenWindowed && PlacementFor(ch) is { } whole
-            && Placement.Monitors().FirstOrDefault(s => s.Bounds == whole) is { } monitor && DisplayOutputs.NumberFor(monitor) is > 0 and var number)
+            && Placement.Monitors().FirstOrDefault(s => s.Bounds == whole) is { } monitor
+            && DisplayOutputs.NumberFor(monitor) is var number && (number > 0 || monitor.Primary))
         {
             values["Resolution"] = $"{whole.Width}x{whole.Height}";
             IniFile.SetValues(target, "Render", new(StringComparer.OrdinalIgnoreCase) { ["DisplayAdapter"] = "0", ["DisplayOutput"] = number.ToString() });

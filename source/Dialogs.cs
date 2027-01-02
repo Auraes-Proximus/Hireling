@@ -253,7 +253,7 @@ sealed class CharacterDialog : Form
         _spot.SelectedIndex = Math.Max(0, Array.FindIndex(Placement.Kinds, k => k.Kind == ch.Placement));
         var mons = Placement.Monitors();
         for (int i = 0; i < mons.Length; i++) _monitor.Items.Add(Placement.MonitorLabel(i, mons[i]));
-        if (_monitor.Items.Count > 0) _monitor.SelectedIndex = Math.Clamp(ch.Monitor, 0, _monitor.Items.Count - 1);
+        if (_monitor.Items.Count > 0) _monitor.SelectedIndex = Math.Min(Placement.MonitorOf(ch), _monitor.Items.Count - 1);
 
         void Sync()
         {
@@ -302,6 +302,7 @@ sealed class CharacterDialog : Form
         _ch.DisplayMode = Modes[Math.Max(0, _mode.SelectedIndex)].Mode;
         _ch.Placement = Placement.Kinds[Math.Max(0, _spot.SelectedIndex)].Kind;
         _ch.Monitor = Math.Max(0, _monitor.SelectedIndex);
+        _ch.MonitorArea = Placement.Area(_ch.Monitor);
         _ch.WindowSize = size;
         _ch.Name = _name.Text.Trim();
         _ch.AccountId = a.Id;

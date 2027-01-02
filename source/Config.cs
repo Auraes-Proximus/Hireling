@@ -105,6 +105,8 @@ public sealed class CharacterEntry
     public PlacementKind Placement { get; set; } = PlacementKind.None;
     /// <summary>Monitor number (0 = first, left to right) for the preset placements.</summary>
     public int Monitor { get; set; }
+    /// <summary>Where that monitor is ("x,y,width,height"). The number alone changes meaning when a monitor is added or moved.</summary>
+    public string MonitorArea { get; set; } = "";
     /// <summary>Exact window rectangle (screen pixels) for PlacementKind.Custom.</summary>
     public int X { get; set; }
     public int Y { get; set; }
@@ -126,6 +128,7 @@ public sealed class WindowSpot
     public string WindowSize { get; set; } = "";
     public PlacementKind Placement { get; set; }
     public int Monitor { get; set; }
+    public string MonitorArea { get; set; } = "";
     public int X { get; set; }
     public int Y { get; set; }
     public int W { get; set; }
@@ -133,12 +136,12 @@ public sealed class WindowSpot
 
     public static WindowSpot From(CharacterEntry c) => new()
     {
-        DisplayMode = c.DisplayMode, WindowSize = c.WindowSize, Placement = c.Placement, Monitor = c.Monitor, X = c.X, Y = c.Y, W = c.W, H = c.H,
+        DisplayMode = c.DisplayMode, WindowSize = c.WindowSize, Placement = c.Placement, Monitor = c.Monitor, MonitorArea = c.MonitorArea, X = c.X, Y = c.Y, W = c.W, H = c.H,
     };
 
     public void ApplyTo(CharacterEntry c)
     {
-        c.DisplayMode = DisplayMode; c.WindowSize = WindowSize; c.Placement = Placement; c.Monitor = Monitor;
+        c.DisplayMode = DisplayMode; c.WindowSize = WindowSize; c.Placement = Placement; c.Monitor = Monitor; c.MonitorArea = MonitorArea;
         c.X = X; c.Y = Y; c.W = W; c.H = H;
     }
 }
@@ -270,10 +273,10 @@ public static class ConfigStore
         foreach (var c in cfg.Characters)
         {
             var spot = WindowSpot.From(c);
-            if (Placement.FixFullscreen(spot)) spot.ApplyTo(c);
+            if (Placement.FixFullscreen(spot) | Placement.RememberMonitor(spot)) spot.ApplyTo(c);
         }
         foreach (var p in cfg.Profiles)
-            foreach (var spot in p.Spots.Values) Placement.FixFullscreen(spot);
+            foreach (var spot in p.Spots.Values) { Placement.FixFullscreen(spot); Placement.RememberMonitor(spot); }
         if (cfg.ConfigVersion < 2)
         {
             // Earlier builds could save these two as off by accident while loading the settings screen.

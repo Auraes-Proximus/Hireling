@@ -97,13 +97,16 @@ static class WindowTools
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> MovedSince = new();
 
+    /// <summary>A fullscreen game keeps the shape of the monitor it started on, so it can only move to one of the same size.</summary>
+    static bool CanMoveFullscreen(Rectangle now, Rectangle target) => Placement.WholeMonitor(now) is >= 0 and var at && Placement.Monitors()[at].Bounds.Size == target.Size;
+
     /// <summary>Moves a running game's window right away. False if it has no window yet or it wouldn't move.</summary>
     public static bool MoveNow(int pid, Rectangle target)
     {
         var h = FindGameWindow(pid);
         if (h == IntPtr.Zero) return false;
         // Stretching a normal window over a whole monitor doesn't make it fullscreen; it only scrambles the game's interface.
-        if (Placement.WholeMonitor(target) >= 0 && Placement.WholeMonitor(VisibleBounds(h)) < 0) return false;
+        if (Placement.WholeMonitor(target) >= 0 && !CanMoveFullscreen(VisibleBounds(h), target)) return false;
         MovedSince[pid] = true;
         MoveVisible(h, target);
         var now = VisibleBounds(h);
@@ -123,6 +126,7 @@ static class WindowTools
             var start = DateTime.UtcNow;
             int stable = 0;
             bool placed = target == null;
+            int wrong = 0;
             bool fullscreen = target is { } full && Placement.WholeMonitor(full) >= 0;
             while (DateTime.UtcNow - start < TimeSpan.FromMinutes(10))
             {
@@ -143,8 +147,15 @@ static class WindowTools
                         bool close = Math.Abs(now.X - t.X) <= 3 && Math.Abs(now.Y - t.Y) <= 3 &&
                                      Math.Abs(now.Width - t.Width) <= 3 && Math.Abs(now.Height - t.Height) <= 3;
                         if (close) { if (++stable >= 8) placed = true; }
-                        // A fullscreen windowed game sizes itself. Leave it alone while it starts, and only move it if it filled the wrong monitor.
-                        else if (fullscreen && Placement.WholeMonitor(now) < 0) stable = 0;
+                        // A fullscreen windowed game sizes itself. Leave it alone while it starts, and only move it if it filled the wrong monitor
+                        // and the right one is the same size: a different size would stretch the picture.
+                        else if (fullscreen && !CanMoveFullscreen(now, t))
+                        {
+                            stable = 0;
+                            if (Placement.WholeMonitor(now) is >= 0 and var at && ++wrong == 15)
+                                log?.Invoke($"{title ?? "DDO"}: opened on monitor {at + 1} instead of monitor {Placement.WholeMonitor(t) + 1}. Left there, because moving it would stretch the picture. " +
+                                            "Please report this with Copy diagnostics on the Help tab.");
+                        }
                         else { stable = 0; MoveVisible(h, t); }
                         if (DateTime.UtcNow - start > TimeSpan.FromMinutes(3)) placed = true; // don't fight the player forever
                     }

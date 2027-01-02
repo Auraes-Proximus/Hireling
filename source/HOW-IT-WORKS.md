@@ -52,7 +52,10 @@ Decides whether a failed login step is worth trying again. Timeouts, dropped con
 Uses Windows' own window functions to find the game window (Windows calls its type "Turbine Device Class"), rename it and move it. It also finds where DDO is installed and asks all game windows to close.
 
 ### Placement.cs: window spots
-Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor. A window that covers a whole monitor is always kept as fullscreen windowed, never as a window of that size, and Hireling doesn't resize a fullscreen game while it starts.
+Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor. A window that covers a whole monitor is always kept as fullscreen windowed, never as a window of that size, and Hireling doesn't resize a fullscreen game while it starts. Monitors are remembered by their place and size, because their numbers change when you add one.
+
+### DisplayOutputs.cs: which monitor is which
+Asks Windows' graphics system for the order the graphics card lists your monitors in, so Hireling can write the right monitor number into DDO's settings before it starts. A fullscreen game that is moved to a monitor of another size afterwards looks stretched, so Hireling never does that.
 
 ### Profiles.cs: window setups
 Keeps several named sets of window spots. The one you're using is stored on the characters themselves; switching puts those away and brings out the others.
@@ -69,10 +72,15 @@ DDO saves UI layouts as small XML text files in `Documents\Dungeons and Dragons 
 Hotbars are always the same size in pixels, about 402 × 44, so Hireling can work out which screen size a layout was made for. It then:
 - **fits** a layout to another screen size, keeping each window the same pixel size and on the same edge;
 - **arranges** hotbars in the pattern you pick (bottom centre, split and so on);
+- **turns** hotbars upright or flat, which DDO records in the bar's name in the file (loading a layout doesn't turn them in game, so Hireling tells you which ones to turn);
+- **numbers** bars the way DDO shows them: the main bar is 1. Inside the file DDO counts from the bar after it, so bar 9 is called `UndockedShortcut8` there;
 - **saves** the result as a new `.layout` file that DDO can load with `/ui layout load Name`.
 
 ### LayoutsPage.cs: the UI Layouts tab
 The screen you see: your layouts list, the options and the preview drawing. It uses LayoutBuilder for the actual work.
+
+### ReadyLayouts.cs and ReadyLayoutDialog.cs: ready-made layouts
+ReadyLayouts builds a whole layout from a few choices (screen size, hotbars, chat windows, where things go), with no saved layout needed. It places one piece at a time, each in the free spot nearest to where it belongs, so nothing covers anything else; if something really doesn't fit, it says so. The styles are the list at the top of the file: to add one, copy a line and change its numbers. Bags, bank and the character sheet aren't in these layouts, so DDO should leave them where they are. ReadyLayoutDialog is the window with the preview.
 
 ### DdoMlImport.cs: importing from DDO-ML
 Reads the old DDO-ML launcher's settings file and copies your accounts, characters and shortcuts into Hireling. DDO-ML scrambled its passwords with a key kept in `ddo-ml.ini`, so this file unscrambles them with that key, then re-protects them the Hireling way.

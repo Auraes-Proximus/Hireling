@@ -49,7 +49,7 @@ sealed partial class MainForm
         _redactor.Note(_cfg);
         _redactor.Note(_raids);
         _redactor.NoteWindowsUser(Environment.UserName, Path.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Environment.MachineName, Environment.UserDomainName);
-        var screens = string.Join(", ", Screen.AllScreens.Select(s => $"{s.Bounds.Width}x{s.Bounds.Height}{(s.Primary ? " (main)" : "")}")) + $", Hireling at {DeviceDpi * 100 / 96}%";
+        var screens = string.Join(", ", Placement.Monitors().Select((s, i) => $"monitor {i + 1} {s.Bounds.Width}x{s.Bounds.Height} at {s.Bounds.X},{s.Bounds.Y}{(s.Primary ? " (main)" : "")} DDO number {DisplayOutputs.NumberFor(s)}")) + $", Hireling at {DeviceDpi * 100 / 96}%";
         return Diagnostics.Build(_cfg, _redactor, Version, _log.Text, crashes, ocr, screens);
     }
 }

@@ -54,6 +54,9 @@ Uses Windows' own window functions to find the game window (Windows calls its ty
 ### Placement.cs: window spots
 Works out where "left half of monitor 2" actually is in pixels, and draws the small monitor map in the character editor. A window that covers a whole monitor is always kept as fullscreen windowed, never as a window of that size, and Hireling doesn't resize a fullscreen game while it starts.
 
+### DisplayOutputs.cs: which monitor is which
+Asks Windows' graphics system for the order the graphics card lists your monitors in, so Hireling can write the right monitor number into DDO's settings before it starts. A fullscreen game that is moved to a monitor of another size afterwards looks stretched, so Hireling never does that.
+
 ### Profiles.cs: window setups
 Keeps several named sets of window spots. The one you're using is stored on the characters themselves; switching puts those away and brings out the others.
 
